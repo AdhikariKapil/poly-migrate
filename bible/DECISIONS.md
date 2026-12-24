@@ -41,3 +41,10 @@
 - **Rationale:** One-command onboarding (`docker compose up --build`) keeps the architecture focused on core data engineering without premature SaaS overhead (YAGNI).
 - **Alternatives Rejected:** Multi-tenant SaaS from day one (adds unnecessary billing/tenant-isolation complexity); separate repos (adds version-sync friction).
 - **Consequences:** `.env.example` must stay strictly updated as new variables are added, and secrets must never be committed.
+
+## ADR-007: Unified Source Ingestion (MongoDB URL, JSON/JSONL, CSV)
+- **Date:** 2026-12-24
+- **Decision:** Support three frontend source input modes—live MongoDB URI, drag-and-drop JSON/JSONL file upload, and drag-and-drop CSV file upload—all implementing `BaseSourceConnector`.
+- **Rationale:** Proves the Adapter Pattern works across both databases and flat files without changing the mapping engine or React Flow UI.
+- **Alternatives Rejected:** Parsing uploaded files in browser memory (crashes on large datasets).
+- **Consequences:** Uploaded files must be streamed to a temporary server-side volume path and cleaned up after migration.
