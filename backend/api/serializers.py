@@ -40,7 +40,7 @@ class SavedMappingSpecSerializer(serializers.ModelSerializer):
 
 
 class MigrationJobSerializer(serializers.ModelSerializer):
-    """Read-only serializer for MigrationJob status polling and report inspection."""
+    """Read-only serializer for MigrationJob status polling, live progress, and reports."""
 
     mapping_spec_name = serializers.CharField(
         source="mapping_spec.name", read_only=True
@@ -56,6 +56,7 @@ class MigrationJobSerializer(serializers.ModelSerializer):
             "source_mode",
             "celery_task_id",
             "error_message",
+            "progress",
             "result",
             "created_at",
             "started_at",
@@ -102,6 +103,20 @@ class SchemaInspectSerializer(serializers.Serializer):
     file_path = serializers.CharField(required=False, allow_blank=True)
     collection = serializers.CharField(required=False, allow_blank=True)
     sample_size = serializers.IntegerField(min_value=1, max_value=5000, default=500)
+
+
+class PreviewSourceSerializer(serializers.Serializer):
+    """Validates payload for fetching a bounded sample of source rows/documents."""
+
+    source_mode = serializers.ChoiceField(
+        choices=MigrationJob.SourceMode.choices,
+        default=MigrationJob.SourceMode.MONGODB_URL,
+    )
+    mongo_uri = serializers.CharField(required=False, allow_blank=True)
+    mongo_db = serializers.CharField(required=False, allow_blank=True)
+    file_path = serializers.CharField(required=False, allow_blank=True)
+    collection = serializers.CharField(required=False, allow_blank=True)
+    limit = serializers.IntegerField(min_value=1, max_value=50, default=10)
 
 
 class SeedMongoSerializer(serializers.Serializer):

@@ -4,13 +4,26 @@ import {
   SourcePanel,
   type ActiveSourceContext,
 } from "./components/SourcePanel";
-import { createSpec, getJob, listJobs, triggerMigration } from "./lib/api";
-import type { MigrationJob, MigrationSpec } from "./types/api";
+import {
+  createSpec,
+  getJob,
+  listJobs,
+  previewSource,
+  triggerMigration,
+} from "./lib/api";
+import type {
+  MigrationJob,
+  MigrationSpec,
+  PreviewSourceResponse,
+} from "./types/api";
 
 export function App() {
   const [activeSource, setActiveSource] = useState<ActiveSourceContext | null>(
     null,
   );
+  const [preview, setPreview] = useState<PreviewSourceResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
   const [activeJob, setActiveJob] = useState<MigrationJob | null>(null);
   const [jobs, setJobs] = useState<MigrationJob[]>([]);
   const [running, setRunning] = useState(false);
@@ -60,7 +73,30 @@ export function App() {
           err instanceof Error ? err.message : "Failed to poll job status.",
         );
       }
-    }, 2000);
+    }, 1500);
+  };
+
+  const handlePreview = async () => {
+    if (!activeSource) return;
+    setPreviewLoading(true);
+    setError(null);
+    try {
+      const res = await previewSource({
+        source_mode: activeSource.sourceMode,
+        mongo_uri: activeSource.mongoUri,
+        mongo_db: activeSource.mongoDb,
+        file_path: activeSource.filePath,
+        collection: activeSource.collection,
+        limit: 10,
+      });
+      setPreview(res);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to preview source data.",
+      );
+    } finally {
+      setPreviewLoading(false);
+    }
   };
 
   const handleRunMigration = async (spec: MigrationSpec) => {
@@ -102,6 +138,11 @@ export function App() {
         ? "csv"
         : "json";
 
+  const previewKeys =
+    preview && preview.rows.length > 0
+      ? Array.from(new Set(preview.rows.flatMap((row) => Object.keys(row))))
+      : [];
+
   return (
     <div style={styles.page}>
       <header style={styles.header}>
@@ -128,6 +169,7 @@ export function App() {
           <SourcePanel
             onSchemaLoaded={(ctx) => {
               setActiveSource(ctx);
+              setPreview(null);
               setError(null);
             }}
           />
@@ -163,6 +205,13 @@ export function App() {
                     <div style={styles.muted}>
                       {job.status.toUpperCase()} • {job.source_mode}
                     </div>
+                    {job.progress?.message && (
+                      <div
+                        style={{ fontSize: 10, color: "#58a6ff", marginTop: 2 }}
+                      >
+                        {job.progress.message}
+                      </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -171,6 +220,72 @@ export function App() {
         </aside>
 
         <section style={styles.main}>
+          {activeSource && (
+            <div style={styles.previewBar}>
+              <div>
+                <strong>Active Source:</strong> {activeSource.collection} (
+                {activeSource.sourceMode})
+              </div>
+              <button
+                type="button"
+                disabled={previewLoading}
+                onClick={() => void handlePreview()}
+                style={styles.previewBtn}
+              >
+                {previewLoading
+                  ? "Loading Preview..."
+                  : "Preview Data (10 rows)"}
+              </button>
+            </div>
+          )}
+
+          {preview && (
+            <div style={styles.reportPanel}>
+              <div style={styles.reportHeader}>
+                <h3 style={{ margin: 0, fontSize: 14 }}>
+                  Data Preview: {preview.collection} ({preview.count} rows)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  style={styles.refreshBtn}
+                >
+                  Close
+                </button>
+              </div>
+              {preview.rows.length === 0 ? (
+                <div style={styles.muted}>No rows found in this source.</div>
+              ) : (
+                <div style={{ overflowX: "auto", maxHeight: 260 }}>
+                  <table style={styles.table}>
+                    <thead>
+                      <tr>
+                        {previewKeys.map((k) => (
+                          <th key={k} style={styles.th}>
+                            {k}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.rows.map((row, idx) => (
+                        <tr key={idx}>
+                          {previewKeys.map((k) => (
+                            <td key={k} style={styles.td}>
+                              {typeof row[k] === "object" && row[k] !== null
+                                ? JSON.stringify(row[k])
+                                : String(row[k] ?? "")}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
           <MappingCanvas
             schema={activeSource?.response.schema ?? null}
             sourceEngine={sourceEngine}
@@ -198,6 +313,74 @@ export function App() {
                   {activeJob.status.toUpperCase()}
                 </span>
               </div>
+
+              {/* Live progress telemetry */}
+              {activeJob.progress &&
+                Object.keys(activeJob.progress).length > 0 && (
+                  <div style={styles.progressBox}>
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        fontSize: 13,
+                        color: "#58a6ff",
+                      }}
+                    >
+                      {activeJob.progress.message ||
+                        `Phase: ${activeJob.progress.phase ?? "working"}`}
+                    </div>
+                    <div style={styles.progressMeta}>
+                      <span>
+                        Table:{" "}
+                        <strong>
+                          {activeJob.progress.current_table ?? "—"}
+                        </strong>
+                      </span>
+                      <span>
+                        Batches:{" "}
+                        <strong>
+                          {activeJob.progress.batches_processed ?? 0}
+                        </strong>
+                      </span>
+                      <span>
+                        Read:{" "}
+                        <strong>
+                          {(activeJob.progress.docs_read ?? 0).toLocaleString()}
+                        </strong>
+                      </span>
+                      <span>
+                        Written:{" "}
+                        <strong>
+                          {(
+                            activeJob.progress.rows_written ?? 0
+                          ).toLocaleString()}
+                        </strong>
+                      </span>
+                      <span>
+                        Skipped:{" "}
+                        <strong>
+                          {(
+                            activeJob.progress.rows_skipped ?? 0
+                          ).toLocaleString()}
+                        </strong>
+                      </span>
+                      <span>
+                        Speed:{" "}
+                        <strong>
+                          {(
+                            activeJob.progress.rows_per_second ?? 0
+                          ).toLocaleString()}{" "}
+                          rows/s
+                        </strong>
+                      </span>
+                      <span>
+                        Elapsed:{" "}
+                        <strong>
+                          {activeJob.progress.elapsed_seconds ?? 0}s
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                )}
 
               {activeJob.error_message && (
                 <div style={styles.error}>{activeJob.error_message}</div>
@@ -309,6 +492,26 @@ const styles: Record<string, React.CSSProperties> = {
   },
   sidebar: { display: "flex", flexDirection: "column", gap: 16 },
   main: { display: "flex", flexDirection: "column", gap: 16, minWidth: 0 },
+  previewBar: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    background: "#161b22",
+    border: "1px solid #30363d",
+    borderRadius: 8,
+    padding: "10px 14px",
+    fontSize: 13,
+  },
+  previewBtn: {
+    padding: "6px 12px",
+    borderRadius: 6,
+    border: "1px solid #1f6feb",
+    background: "#1f6feb22",
+    color: "#58a6ff",
+    fontWeight: 600,
+    fontSize: 12,
+    cursor: "pointer",
+  },
   historyPanel: {
     background: "#161b22",
     border: "1px solid #30363d",
@@ -355,6 +558,22 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     alignItems: "center",
   },
+  progressBox: {
+    background: "#0d1117",
+    border: "1px solid #1f6feb55",
+    borderRadius: 6,
+    padding: 10,
+    display: "flex",
+    flexDirection: "column",
+    gap: 6,
+  },
+  progressMeta: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 12,
+    fontSize: 12,
+    color: "#c9d1d9",
+  },
   statusBadge: {
     padding: "3px 10px",
     borderRadius: 12,
@@ -381,8 +600,13 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "6px 8px",
     borderBottom: "1px solid #30363d",
     color: "#8b949e",
+    whiteSpace: "nowrap",
   },
-  td: { padding: "6px 8px", borderBottom: "1px solid #21262d" },
+  td: {
+    padding: "6px 8px",
+    borderBottom: "1px solid #21262d",
+    whiteSpace: "nowrap",
+  },
   muted: { fontSize: 11, color: "#8b949e" },
   error: {
     padding: 10,
