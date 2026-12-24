@@ -51,7 +51,7 @@ def execute_migration_job(
     job_id: str,
     source_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Asynchronously execute a MigrationJob and persist the full report."""
+    """Asynchronously execute a MigrationJob, stream live progress, and persist the report."""
     config = source_config or {}
     job = MigrationJob.objects.select_related("mapping_spec").get(id=job_id)
 
@@ -59,7 +59,26 @@ def execute_migration_job(
     job.celery_task_id = self.request.id or ""
     job.started_at = timezone.now()
     job.error_message = ""
-    job.save(update_fields=["status", "celery_task_id", "started_at", "error_message"])
+    job.progress = {
+        "phase": "starting",
+        "message": "Connecting to source and target databases...",
+        "current_table": None,
+        "batches_processed": 0,
+        "docs_read": 0,
+        "rows_written": 0,
+        "rows_skipped": 0,
+        "elapsed_seconds": 0.0,
+        "rows_per_second": 0.0,
+    }
+    job.save(
+        update_fields=[
+            "status",
+            "celery_task_id",
+            "started_at",
+            "error_message",
+            "progress",
+        ]
+    )
 
     temp_file_path: Path | None = None
     if job.source_mode in (
@@ -69,6 +88,10 @@ def execute_migration_job(
         raw_path = config.get("file_path")
         if raw_path:
             temp_file_path = Path(raw_path)
+
+    def _on_progress(payload: dict[str, Any]) -> None:
+        job.progress = payload
+        job.save(update_fields=["progress"])
 
     try:
         spec = MigrationSpec.model_validate(job.mapping_spec.spec)
@@ -80,7 +103,7 @@ def execute_migration_job(
 
         source_connector = _build_source_connector(job.source_mode, config)
         with source_connector as src, PostgresTargetConnector(dsn) as tgt:
-            report = run_migration(spec, src, tgt)
+            report = run_migration(spec, src, tgt, on_progress=_on_progress)
 
         job.status = MigrationJob.Status.SUCCESS
         job.result = report
@@ -92,8 +115,13 @@ def execute_migration_job(
         logger.exception("Celery task failed for MigrationJob %s", job_id)
         job.status = MigrationJob.Status.FAILED
         job.error_message = str(exc)
+        job.progress = {
+            **job.progress,
+            "phase": "failed",
+            "message": f"Failed: {exc}",
+        }
         job.finished_at = timezone.now()
-        job.save(update_fields=["status", "error_message", "finished_at"])
+        job.save(update_fields=["status", "error_message", "progress", "finished_at"])
         raise
 
     finally:

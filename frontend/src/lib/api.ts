@@ -2,6 +2,7 @@ import type {
   InspectSchemaResponse,
   MigrationJob,
   MigrationSpec,
+  PreviewSourceResponse,
   SavedMappingSpec,
   SeedMongoResponse,
   SourceMode,
@@ -36,7 +37,6 @@ export async function uploadSourceFile(file: File): Promise<UploadResponse> {
   const formData = new FormData();
   formData.append("file", file);
 
-  // Do NOT set Content-Type manually; the browser attaches the multipart boundary
   return requestJson<UploadResponse>("/upload/", {
     method: "POST",
     body: formData,
@@ -56,6 +56,25 @@ export async function inspectSchema(
   payload: InspectSchemaPayload,
 ): Promise<InspectSchemaResponse> {
   return requestJson<InspectSchemaResponse>("/inspect-schema/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface PreviewSourcePayload {
+  source_mode: SourceMode;
+  mongo_uri?: string;
+  mongo_db?: string;
+  file_path?: string;
+  collection?: string;
+  limit?: number;
+}
+
+export async function previewSource(
+  payload: PreviewSourcePayload,
+): Promise<PreviewSourceResponse> {
+  return requestJson<PreviewSourceResponse>("/preview-source/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

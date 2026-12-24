@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from api.models import MigrationJob, SavedMappingSpec
 from api.serializers import (
     MigrationJobSerializer,
+    PreviewSourceSerializer,
     SavedMappingSpecSerializer,
     SchemaInspectSerializer,
     SeedMongoSerializer,
@@ -31,6 +32,17 @@ ALLOWED_EXTENSIONS = {
 }
 
 
+def _to_json_safe(value: Any) -> Any:
+    """Recursively convert non-JSON types (like ObjectId/datetime) for preview responses."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, list):
+        return [_to_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _to_json_safe(v) for k, v in value.items()}
+    return str(value)
+
+
 class SavedMappingSpecViewSet(viewsets.ModelViewSet):
     """CRUD endpoints for validated React Flow mapping specs."""
 
@@ -39,7 +51,7 @@ class SavedMappingSpecViewSet(viewsets.ModelViewSet):
 
 
 class MigrationJobViewSet(viewsets.ReadOnlyModelViewSet):
-    """Read-only endpoints for polling migration job status and viewing reports."""
+    """Read-only endpoints for polling migration job status, live progress, and reports."""
 
     queryset = MigrationJob.objects.select_related("mapping_spec").all()
     serializer_class = MigrationJobSerializer
@@ -133,6 +145,55 @@ class InspectSchemaView(APIView):
             )
 
 
+class PreviewSourceView(APIView):
+    """Return a bounded sample of rows/documents from MongoDB URL, JSON/JSONL, or CSV."""
+
+    def post(self, request: Request) -> Response:
+        serializer = PreviewSourceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        source_mode = data["source_mode"]
+        source_config: dict[str, Any] = {
+            "mongo_uri": data.get("mongo_uri"),
+            "mongo_db": data.get("mongo_db"),
+            "file_path": data.get("file_path"),
+        }
+
+        try:
+            connector = _build_source_connector(source_mode, source_config)
+            with connector as src:
+                collections = src.list_collections()
+                target_collection = data.get("collection") or (
+                    collections[0] if collections else None
+                )
+                if not target_collection:
+                    return Response(
+                        {"collection": None, "count": 0, "rows": []},
+                        status=status.HTTP_200_OK,
+                    )
+
+                raw_rows = next(
+                    iter(src.read_batches(target_collection, batch_size=data["limit"])),
+                    [],
+                )
+                safe_rows = [_to_json_safe(r) for r in raw_rows[: data["limit"]]]
+
+            return Response(
+                {
+                    "collection": target_collection,
+                    "count": len(safe_rows),
+                    "rows": safe_rows,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
 class TriggerMigrationView(APIView):
     """Create a MigrationJob and dispatch execute_migration_job to Celery."""
 
@@ -147,6 +208,17 @@ class TriggerMigrationView(APIView):
             mapping_spec=mapping_spec,
             source_mode=data["source_mode"],
             status=MigrationJob.Status.PENDING,
+            progress={
+                "phase": "queued",
+                "message": "Queued in Celery worker...",
+                "current_table": None,
+                "batches_processed": 0,
+                "docs_read": 0,
+                "rows_written": 0,
+                "rows_skipped": 0,
+                "elapsed_seconds": 0.0,
+                "rows_per_second": 0.0,
+            },
         )
 
         source_config = {

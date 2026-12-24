@@ -59,6 +59,11 @@ class MigrationJob(models.Model):
         max_length=255, blank=True, default="", db_index=True
     )
     error_message = models.TextField(blank=True, default="")
+    progress = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Live execution progress updated by the Celery worker while running.",
+    )
     result = models.JSONField(
         null=True,
         blank=True,

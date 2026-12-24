@@ -84,6 +84,25 @@ export interface InspectSchemaResponse {
   schema: SourceSchema | null;
 }
 
+export interface PreviewSourceResponse {
+  collection: string | null;
+  count: number;
+  rows: Record<string, unknown>[];
+}
+
+export interface JobProgress {
+  phase?: string;
+  message?: string;
+  load_order?: string[];
+  current_table?: string | null;
+  batches_processed?: number;
+  docs_read?: number;
+  rows_written?: number;
+  rows_skipped?: number;
+  elapsed_seconds?: number;
+  rows_per_second?: number;
+}
+
 export interface TableMigrationReport {
   table: string;
   source_collection: string;
@@ -120,6 +139,7 @@ export interface MigrationJob {
   source_mode: SourceMode;
   celery_task_id: string;
   error_message: string;
+  progress: JobProgress;
   result: MigrationReport | null;
   created_at: string;
   started_at: string | null;

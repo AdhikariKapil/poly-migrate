@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -88,14 +89,19 @@ def run_migration(
     spec: MigrationSpec,
     source: BaseSourceConnector,
     target: BaseTargetConnector,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """
     Execute a full MigrationSpec in topological order (parents before children).
     Streams source batches, performs idempotent target upserts, logs progress,
-    and returns a detailed execution report.
+    emits live progress callbacks, and returns a detailed execution report.
     """
     started_at = datetime.now(timezone.utc).isoformat()
     total_start = time.perf_counter()
+
+    def _emit(payload: dict[str, Any]) -> None:
+        if on_progress is not None:
+            on_progress(payload)
 
     ordered_tables = get_load_order(spec)
     load_order_names = [t.target_table for t in ordered_tables]
@@ -108,6 +114,20 @@ def run_migration(
         spec.target_engine,
         spec.batch_size,
         load_order_names,
+    )
+    _emit(
+        {
+            "phase": "ensuring_tables",
+            "message": f"Preparing target tables: {', '.join(load_order_names)}",
+            "load_order": load_order_names,
+            "current_table": None,
+            "batches_processed": 0,
+            "docs_read": 0,
+            "rows_written": 0,
+            "rows_skipped": 0,
+            "elapsed_seconds": 0.0,
+            "rows_per_second": 0.0,
+        }
     )
 
     try:
@@ -142,6 +162,20 @@ def run_migration(
                 table_mapping.source_collection,
                 table_mapping.parent_table,
             )
+            _emit(
+                {
+                    "phase": "loading_table",
+                    "message": f"Loading '{table_mapping.target_table}' from '{table_mapping.source_collection}'...",
+                    "load_order": load_order_names,
+                    "current_table": table_mapping.target_table,
+                    "batches_processed": 0,
+                    "docs_read": 0,
+                    "rows_written": 0,
+                    "rows_skipped": 0,
+                    "elapsed_seconds": 0.0,
+                    "rows_per_second": 0.0,
+                }
+            )
 
             for batch in source.read_batches(
                 collection=table_mapping.source_collection,
@@ -164,9 +198,28 @@ def run_migration(
                 if mapped_rows:
                     rows_written += target.upsert_batch(table_mapping, mapped_rows)
 
+                elapsed_so_far = time.perf_counter() - t_start
+                rate = rows_written / elapsed_so_far if elapsed_so_far > 0 else 0
+
+                _emit(
+                    {
+                        "phase": "loading_table",
+                        "message": (
+                            f"[{table_mapping.target_table}] batch {batches_processed}: "
+                            f"{rows_written:,} rows written ({rate:,.0f} rows/s)"
+                        ),
+                        "load_order": load_order_names,
+                        "current_table": table_mapping.target_table,
+                        "batches_processed": batches_processed,
+                        "docs_read": docs_read,
+                        "rows_written": rows_written,
+                        "rows_skipped": rows_skipped,
+                        "elapsed_seconds": round(elapsed_so_far, 2),
+                        "rows_per_second": round(rate, 1),
+                    }
+                )
+
                 if batches_processed % 10 == 0:
-                    elapsed_so_far = time.perf_counter() - t_start
-                    rate = rows_written / elapsed_so_far if elapsed_so_far > 0 else 0
                     logger.info(
                         "[%s] batch=%d docs_read=%d rows_written=%d skipped=%d (%.2fs, %.0f rows/s)",
                         table_mapping.target_table,
@@ -226,6 +279,21 @@ def run_migration(
             "total_rows_skipped": total_rows_skipped,
             "tables": table_stats,
         }
+        _emit(
+            {
+                "phase": "complete",
+                "message": f"Completed: {total_rows_written:,} rows written in {total_elapsed:.2f}s",
+                "load_order": load_order_names,
+                "current_table": None,
+                "docs_read": total_docs_read,
+                "rows_written": total_rows_written,
+                "rows_skipped": total_rows_skipped,
+                "elapsed_seconds": round(total_elapsed, 2),
+                "rows_per_second": round(
+                    total_rows_written / total_elapsed if total_elapsed > 0 else 0, 1
+                ),
+            }
+        )
         logger.info(
             "Migration '%s' completed successfully: total_rows_written=%d in %.2fs",
             spec.name,

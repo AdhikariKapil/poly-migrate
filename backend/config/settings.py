@@ -58,6 +58,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -106,7 +107,7 @@ CACHES = {
 
 # Source MongoDB defaults (for local testing / default connector)
 MONGO_URI = env.str("MONGO_URI", default="mongodb://localhost:27017")
-MONOGO_DB_NAME = env.str("MONOGO_DB_NAME", default="polymigrate_source")
+MONGO_DB_NAME = env.str("MONOGO_DB_NAME", default="polymigrate_source")
 
 # Celery
 CELERY_BROKER_URL = env.str("CELERY_BROKER_URL")

@@ -6,6 +6,7 @@ from rest_framework.routers import DefaultRouter
 from api.views import (
     InspectSchemaView,
     MigrationJobViewSet,
+    PreviewSourceView,
     SavedMappingSpecViewSet,
     SeedMongoView,
     TriggerMigrationView,
@@ -20,6 +21,7 @@ urlpatterns = [
     path("", include(router.urls)),
     path("upload/", UploadSourceFileView.as_view(), name="upload-source-file"),
     path("inspect-schema/", InspectSchemaView.as_view(), name="inspect-schema"),
+    path("preview-source/", PreviewSourceView.as_view(), name="preview-source"),
     path(
         "migrations/trigger/", TriggerMigrationView.as_view(), name="trigger-migration"
     ),
