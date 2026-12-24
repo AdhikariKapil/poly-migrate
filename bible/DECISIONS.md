@@ -34,3 +34,10 @@
 - **Rationale:** Reproducible, fast lockfiles (`uv.lock`) and isolated local infrastructure matching production topology.
 - **Alternatives Rejected:** `pip` / bare-metal installs — slower and prone to environment drift.
 - **Consequences:** All contributors run services via Docker Compose and Python commands via `uv run`.
+
+## ADR-006: Monorepo + Split Compose (Self-Hosted First)
+- **Date:** 2026-12-24
+- **Decision:** Single monorepo (`backend/`, `frontend/`) with layered Compose files (`compose.yaml`, `compose.override.yaml`). Focus on self-hosted one-command Docker Compose first; defer multi-tenant SaaS complexity.
+- **Rationale:** One-command onboarding (`docker compose up --build`) keeps the architecture focused on core data engineering without premature SaaS overhead (YAGNI).
+- **Alternatives Rejected:** Multi-tenant SaaS from day one (adds unnecessary billing/tenant-isolation complexity); separate repos (adds version-sync friction).
+- **Consequences:** `.env.example` must stay strictly updated as new variables are added, and secrets must never be committed.
