@@ -1,7 +1,7 @@
 # poly-migrate — Project State
 
 ## Current Phase
-- **Phase 3: Django/DRF Control Plane API (Closing out)**
+- **Phase 4: React Flow Graphical Mapping Dashboard**
 
 ## Done
 - Collected requirements for generic NoSQL → SQL migration platform with graphical column-mapping dashboard.
@@ -18,23 +18,22 @@
   - `feat/seed-mongo` (1.1M docs seeded in 52.08s via `bulk_write`)
   - `feat/file-connectors` (`JsonSourceConnector`, `CsvSourceConnector`)
   - `feat/migration-runner` (verified **1,100,000 rows migrated MongoDB → PostgreSQL in 63.65s**, `~20.2k rows/s` on `users`, `~17.0k rows/s` on `orders`, 0 skipped, live structured logs + JSON report).
-- Merged `feat/api-models` (`SavedMappingSpec` and `MigrationJob` models, migrations, and Django Admin).
-- **Phase 3 API complete on `feat/api-tasks-views`:** `tasks.py`, `serializers.py`, `views.py`, `api/urls.py`, and `config/urls.py` with Swagger docs at `/api/docs/`.
+- **Phase 3 Complete:** Merged `feat/api-models` and `feat/api-tasks-views` (`tasks.py`, `serializers.py`, `views.py`, `api/urls.py`, `config/urls.py`, Swagger docs at `/api/docs/`).
+- Verified `frontend/src/types/api.ts` (`tsc --noEmit` clean).
 
 ## In Progress
-- Committing and merging `feat/api-tasks-views` to `main`.
+- Branch `feat/frontend-api-types`: adding `frontend/src/lib/api.ts`.
 
 ## Next
-1. Start **Phase 4: React Flow Graphical Mapping Dashboard (`frontend/`)**:
-   - Create shared TypeScript types matching `MigrationSpec`, `SourceSchema`, and `MigrationJob`.
-   - Build the source input selector (**Live MongoDB URL**, **JSON/JSONL drag-and-drop**, **CSV drag-and-drop**) + dynamic **Seed MongoDB** panel.
-   - Build the interactive **React Flow (`@xyflow/react`) column-mapping canvas** that exports a valid `MigrationSpec` JSON and triggers Celery runs with live job status/report polling.
+1. Commit and merge `feat/frontend-api-types` to `main`.
+2. Build the Source Input Panel (Live MongoDB URL, JSON/JSONL drag-and-drop, CSV drag-and-drop + dynamic MongoDB seeder).
+3. Build the interactive **React Flow (`@xyflow/react`) column-mapping canvas** that exports a valid `MigrationSpec` JSON and triggers Celery runs with live job status/report polling.
 
 ## Repo & Git/GitHub State
 - **Repo name:** `poly-migrate`
-- **Active branch:** `feat/api-tasks-views`
-- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`, `feat/mapping-spec`, `feat/connector-base`, `feat/seed-mongo`, `feat/file-connectors`, `feat/migration-runner`, `feat/api-models`
-- **PRs:** All Phase 1, Phase 2, and `feat/api-models` PRs merged
+- **Active branch:** `feat/frontend-api-types`
+- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`, `feat/mapping-spec`, `feat/connector-base`, `feat/seed-mongo`, `feat/file-connectors`, `feat/migration-runner`, `feat/api-models`, `feat/api-tasks-views`
+- **PRs:** All Phase 1, Phase 2, and Phase 3 PRs merged
 - **CI:** Not configured yet
 
 ## Environment (No Secret Values)
