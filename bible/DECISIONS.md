@@ -1,0 +1,36 @@
+# poly-migrate — Architecture Decision Records (ADRs)
+
+## ADR-001: Custom Adapter Pattern for NoSQL → SQL
+- **Date:** 2026-12-24
+- **Decision:** Build abstract `BaseSourceConnector` and `BaseTargetConnector` interfaces; implement `MongoSourceConnector` and `PostgresTargetConnector` as the first plugins.
+- **Rationale:** Keeps the core mapping engine decoupled from specific databases (`O(N + M)` adapters instead of `O(N × M)` pairs) and maximizes learning of connector internals.
+- **Alternatives Rejected:** `dlt` (data load tool) — faster to ship, but abstracts away core mechanics and reduces flexibility for arbitrary React Flow wiring.
+- **Consequences:** We must define and test strict interface contracts, type mapping rules, and batch streaming behavior ourselves.
+
+## ADR-002: React + TypeScript + React Flow (`@xyflow/react`)
+- **Date:** 2026-12-24
+- **Decision:** Use React + TypeScript + React Flow for the visual schema-mapping dashboard.
+- **Rationale:** Schema mapping is a directed graph problem (collections/tables = nodes, fields/columns = handles, mappings = edges). React Flow is purpose-built for this and produces a clean JSON Mapping Spec.
+- **Alternatives Rejected:** Python-only UIs (Streamlit/NiceGUI) — poor ergonomics for interactive drag-and-drop wiring.
+- **Consequences:** Requires a separate `frontend/` Node/TS build step alongside the Python backend.
+
+## ADR-003: Django + DRF (Control Plane) + Celery & Redis (Data Plane)
+- **Date:** 2026-12-24
+- **Decision:** Use Django + Django REST Framework for the API, metadata DB, and Admin UI, and Celery + Redis for asynchronous batch migration execution.
+- **Rationale:** Strictly separates Control Plane (UI/API/specs/run history) from Data Plane (long-running, retriable, idempotent batch workers). Aligns with user's goal to deepen Django skills.
+- **Alternatives Rejected:** Synchronous FastAPI threads (fails on large datasets and crashes); pure FastAPI (user explicitly prefers learning Django).
+- **Consequences:** Requires Redis + Celery worker container in Docker Compose and careful separation between views/services/tasks to avoid circular imports.
+
+## ADR-004: Flatten Embedded Objects + Extract Arrays to Child Tables
+- **Date:** 2026-12-24
+- **Decision:** Support flattening nested objects into columns and extracting arrays into normalized child tables linked by foreign keys.
+- **Rationale:** Produces clean, portable 3NF relational schemas across any SQL dialect.
+- **Alternatives Rejected:** Flatten + `JSONB` fallback — simpler, but Postgres-specific and less normalized.
+- **Consequences:** Mapping Spec and execution engine must track parent→child table relationships and load in topological order.
+
+## ADR-005: `uv` + Docker Compose for Local Development
+- **Date:** 2026-12-24
+- **Decision:** Use `uv` for all Python environment/dependency management (never `pip`) and Docker Compose for local services.
+- **Rationale:** Reproducible, fast lockfiles (`uv.lock`) and isolated local infrastructure matching production topology.
+- **Alternatives Rejected:** `pip` / bare-metal installs — slower and prone to environment drift.
+- **Consequences:** All contributors run services via Docker Compose and Python commands via `uv run`.
