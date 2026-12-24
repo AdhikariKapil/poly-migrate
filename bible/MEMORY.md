@@ -4,6 +4,7 @@
 - Generic, plugin-based NoSQL → SQL migration platform with a graphical column-mapping dashboard.
 - First test pair: MongoDB → PostgreSQL.
 - Repo name: `poly-migrate`.
+- Distribution model: Self-hosted first via one-command `docker compose up --build` (no multi-tenant SaaS for now).
 
 ## Constraints
 - Python dependencies managed exclusively with `uv` (never `pip`).
@@ -22,12 +23,15 @@
 - **2026-12-24 — Control Plane vs. Data Plane:** Decouple dashboard/API/metadata from heavy batch execution workers.
 - **2026-12-24 — Adapter Pattern (`O(N + M)` vs `O(N × M)`):** Shared source/target interfaces prevent quadratic connector explosion.
 - **2026-12-24 — Topological Load Order:** Normalized child tables (`4A`) require loading parents before children (and deleting children before parents).
+- **2026-12-24 — `depends_on` vs Readiness:** Always pair `depends_on` with `healthcheck` and `condition: service_healthy` in Compose.
+- **2026-12-24 — Anonymous `/app/.venv` Volume:** Prevents host bind mounts from clobbering the container's built virtual environment.
 
 ## Glossary
 - **Control Plane:** API, UI, mapping specs, job metadata, and run history.
 - **Data Plane:** Background workers executing extract → validate → transform → upsert → quarantine.
 - **Mapping Spec:** Versioned JSON/YAML document produced by React Flow and consumed by the migration engine.
 - **Topological Order:** Ordering dependent table loads so every parent table is loaded before its child tables.
+- **YAGNI:** "You Aren't Gonna Need It" — avoid premature complexity like multi-tenant SaaS before the core engine works.
 
 ## Project-Specific Facts
 - Name origin: *poly* (Greek *polýs*, "many") + *migrate* = many-to-many database migration.
