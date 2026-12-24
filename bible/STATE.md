@@ -1,7 +1,7 @@
 # poly-migrate — Project State
 
 ## Current Phase
-- **Phase 4: React Flow Graphical Mapping Dashboard**
+- **Phase 4: React Flow Graphical Mapping Dashboard (Closing out)**
 
 ## Done
 - Collected requirements for generic NoSQL → SQL migration platform with graphical column-mapping dashboard.
@@ -19,21 +19,24 @@
   - `feat/file-connectors` (`JsonSourceConnector`, `CsvSourceConnector`)
   - `feat/migration-runner` (verified **1,100,000 rows migrated MongoDB → PostgreSQL in 63.65s**, `~20.2k rows/s` on `users`, `~17.0k rows/s` on `orders`, 0 skipped, live structured logs + JSON report).
 - **Phase 3 Complete:** Merged `feat/api-models` and `feat/api-tasks-views` (`tasks.py`, `serializers.py`, `views.py`, `api/urls.py`, `config/urls.py`, Swagger docs at `/api/docs/`).
-- Verified `frontend/src/types/api.ts` (`tsc --noEmit` clean).
+- **Phase 4 Complete (on `feat/frontend-dashboard`):** `src/types/api.ts`, `src/lib/api.ts`, `SourcePanel.tsx`, `MappingCanvas.tsx`, and `App.tsx` with live polling & report view.
 
 ## In Progress
-- Branch `feat/frontend-api-types`: adding `frontend/src/lib/api.ts`.
+- Testing end-to-end UI flow at `http://localhost:5173` and merging `feat/frontend-dashboard` to `main`.
 
 ## Next
-1. Commit and merge `feat/frontend-api-types` to `main`.
-2. Build the Source Input Panel (Live MongoDB URL, JSON/JSONL drag-and-drop, CSV drag-and-drop + dynamic MongoDB seeder).
-3. Build the interactive **React Flow (`@xyflow/react`) column-mapping canvas** that exports a valid `MigrationSpec` JSON and triggers Celery runs with live job status/report polling.
+1. End-to-end test from browser: connect MongoDB / drop CSV or JSONL → map in React Flow → Run Migration → inspect live report.
+2. Add optional **Phase 5** enhancements:
+   - Automated unit/integration tests (`pytest` + GitHub Actions CI)
+   - Child-table array mapping UI in `MappingCanvas` (`4A` visual extractor)
+   - Optional `psutil` CPU/RAM benchmark telemetry
+   - PostgreSQL `COPY` staging-table loader benchmark vs `executemany` upsert.
 
 ## Repo & Git/GitHub State
 - **Repo name:** `poly-migrate`
-- **Active branch:** `feat/frontend-api-types`
-- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`, `feat/mapping-spec`, `feat/connector-base`, `feat/seed-mongo`, `feat/file-connectors`, `feat/migration-runner`, `feat/api-models`, `feat/api-tasks-views`
-- **PRs:** All Phase 1, Phase 2, and Phase 3 PRs merged
+- **Active branch:** `feat/frontend-dashboard`
+- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`, `feat/mapping-spec`, `feat/connector-base`, `feat/seed-mongo`, `feat/file-connectors`, `feat/migration-runner`, `feat/api-models`, `feat/api-tasks-views`, `feat/frontend-api-types`
+- **PRs:** All Phase 1, Phase 2, Phase 3, and `feat/frontend-api-types` PRs merged
 - **CI:** Not configured yet
 
 ## Environment (No Secret Values)
