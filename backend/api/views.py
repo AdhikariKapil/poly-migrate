@@ -1,3 +1,192 @@
-from django.shortcuts import render
+from __future__ import annotations
 
-# Create your views here.
+import uuid
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from django.shortcuts import get_object_or_404
+from rest_framework import status, viewsets
+from rest_framework.parsers import MultiPartParser
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from api.models import MigrationJob, SavedMappingSpec
+from api.serializers import (
+    MigrationJobSerializer,
+    SavedMappingSpecSerializer,
+    SchemaInspectSerializer,
+    SeedMongoSerializer,
+    TriggerMigrationSerializer,
+)
+from api.tasks import _build_source_connector, execute_migration_job, seed_mongo_task
+
+UPLOAD_DIR = Path("/tmp/poly_migrate_uploads")
+ALLOWED_EXTENSIONS = {
+    ".json": MigrationJob.SourceMode.JSON_FILE,
+    ".jsonl": MigrationJob.SourceMode.JSON_FILE,
+    ".ndjson": MigrationJob.SourceMode.JSON_FILE,
+    ".csv": MigrationJob.SourceMode.CSV_FILE,
+}
+
+
+class SavedMappingSpecViewSet(viewsets.ModelViewSet):
+    """CRUD endpoints for validated React Flow mapping specs."""
+
+    queryset = SavedMappingSpec.objects.all()
+    serializer_class = SavedMappingSpecSerializer
+
+
+class MigrationJobViewSet(viewsets.ReadOnlyModelViewSet):
+    """Read-only endpoints for polling migration job status and viewing reports."""
+
+    queryset = MigrationJob.objects.select_related("mapping_spec").all()
+    serializer_class = MigrationJobSerializer
+
+
+class UploadSourceFileView(APIView):
+    """Stream-upload a .json, .jsonl, .ndjson, or .csv file to disk."""
+
+    parser_classes = [MultiPartParser]
+
+    def post(self, request: Request) -> Response:
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            return Response(
+                {
+                    "detail": "No file provided. Send multipart form-data with key 'file'."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        suffix = Path(uploaded.name).suffix.lower()
+        source_mode = ALLOWED_EXTENSIONS.get(suffix)
+        if source_mode is None:
+            return Response(
+                {
+                    "detail": f"Unsupported file extension '{suffix}'. Allowed: .json, .jsonl, .ndjson, .csv"
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        dest_path = UPLOAD_DIR / f"{uuid.uuid4()}{suffix}"
+
+        with dest_path.open("wb") as dest:
+            for chunk in uploaded.chunks():
+                dest.write(chunk)
+
+        return Response(
+            {
+                "file_path": str(dest_path),
+                "source_mode": source_mode,
+                "original_name": uploaded.name,
+                "size_bytes": uploaded.size,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class InspectSchemaView(APIView):
+    """List collections and infer canonical field schemas from MongoDB URL or uploaded file."""
+
+    def post(self, request: Request) -> Response:
+        serializer = SchemaInspectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        source_mode = data["source_mode"]
+        source_config: dict[str, Any] = {
+            "mongo_uri": data.get("mongo_uri"),
+            "mongo_db": data.get("mongo_db"),
+            "file_path": data.get("file_path"),
+        }
+
+        try:
+            connector = _build_source_connector(source_mode, source_config)
+            with connector as src:
+                collections = src.list_collections()
+                target_collection = data.get("collection") or (
+                    collections[0] if collections else None
+                )
+
+                schema_payload = None
+                if target_collection:
+                    schema = src.infer_schema(
+                        target_collection, sample_size=data["sample_size"]
+                    )
+                    schema_payload = asdict(schema)
+
+            return Response(
+                {
+                    "source_mode": source_mode,
+                    "collections": collections,
+                    "schema": schema_payload,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class TriggerMigrationView(APIView):
+    """Create a MigrationJob and dispatch execute_migration_job to Celery."""
+
+    def post(self, request: Request) -> Response:
+        serializer = TriggerMigrationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        mapping_spec = get_object_or_404(SavedMappingSpec, id=data["mapping_spec_id"])
+
+        job = MigrationJob.objects.create(
+            mapping_spec=mapping_spec,
+            source_mode=data["source_mode"],
+            status=MigrationJob.Status.PENDING,
+        )
+
+        source_config = {
+            "mongo_uri": data.get("mongo_uri"),
+            "mongo_db": data.get("mongo_db"),
+            "file_path": data.get("file_path"),
+            "cleanup_file": data.get("cleanup_file", True),
+        }
+
+        task = execute_migration_job.delay(str(job.id), source_config)
+        job.celery_task_id = task.id or ""
+        job.save(update_fields=["celery_task_id"])
+
+        return Response(
+            MigrationJobSerializer(job).data,
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+
+class SeedMongoView(APIView):
+    """Dispatch dynamic MongoDB seeding as an async Celery task."""
+
+    def post(self, request: Request) -> Response:
+        serializer = SeedMongoSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        task = seed_mongo_task.delay(
+            users_count=data["users_count"],
+            orders_count=data["orders_count"],
+            batch_size=data["batch_size"],
+        )
+
+        return Response(
+            {
+                "task_id": task.id,
+                "status": "queued",
+                "users_count": data["users_count"],
+                "orders_count": data["orders_count"],
+                "batch_size": data["batch_size"],
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
