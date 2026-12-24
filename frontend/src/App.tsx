@@ -9,12 +9,14 @@ import {
   getJob,
   listJobs,
   previewSource,
+  previewTarget,
   triggerMigration,
 } from "./lib/api";
 import type {
   MigrationJob,
   MigrationSpec,
   PreviewSourceResponse,
+  PreviewTargetResponse,
 } from "./types/api";
 
 export function App() {
@@ -23,6 +25,10 @@ export function App() {
   );
   const [preview, setPreview] = useState<PreviewSourceResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+
+  const [targetPreview, setTargetPreview] =
+    useState<PreviewTargetResponse | null>(null);
+  const [targetPreviewLoading, setTargetPreviewLoading] = useState(false);
 
   const [activeJob, setActiveJob] = useState<MigrationJob | null>(null);
   const [jobs, setJobs] = useState<MigrationJob[]>([]);
@@ -76,7 +82,7 @@ export function App() {
     }, 1500);
   };
 
-  const handlePreview = async () => {
+  const handlePreviewSource = async () => {
     if (!activeSource) return;
     setPreviewLoading(true);
     setError(null);
@@ -85,6 +91,8 @@ export function App() {
         source_mode: activeSource.sourceMode,
         mongo_uri: activeSource.mongoUri,
         mongo_db: activeSource.mongoDb,
+        api_url: activeSource.apiUrl,
+        json_path: activeSource.jsonPath,
         file_path: activeSource.filePath,
         collection: activeSource.collection,
         limit: 10,
@@ -99,10 +107,32 @@ export function App() {
     }
   };
 
+  const handlePreviewTarget = async (tableName: string) => {
+    setTargetPreviewLoading(true);
+    setError(null);
+    try {
+      const res = await previewTarget({
+        target_table: tableName,
+        target_dsn: activeSource?.targetDsn,
+        limit: 10,
+      });
+      setTargetPreview(res);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to preview destination table.",
+      );
+    } finally {
+      setTargetPreviewLoading(false);
+    }
+  };
+
   const handleRunMigration = async (spec: MigrationSpec) => {
     if (!activeSource) return;
     setRunning(true);
     setError(null);
+    setTargetPreview(null);
 
     try {
       const uniqueName = `${spec.name}_${Date.now().toString(36)}`;
@@ -117,7 +147,11 @@ export function App() {
         source_mode: activeSource.sourceMode,
         mongo_uri: activeSource.mongoUri,
         mongo_db: activeSource.mongoDb,
+        api_url: activeSource.apiUrl,
+        json_path: activeSource.jsonPath,
+        collection: activeSource.collection,
         file_path: activeSource.filePath,
+        target_dsn: activeSource.targetDsn,
         cleanup_file: false,
       });
 
@@ -143,13 +177,20 @@ export function App() {
       ? Array.from(new Set(preview.rows.flatMap((row) => Object.keys(row))))
       : [];
 
+  const targetPreviewKeys =
+    targetPreview && targetPreview.rows.length > 0
+      ? Array.from(
+          new Set(targetPreview.rows.flatMap((row) => Object.keys(row))),
+        )
+      : [];
+
   return (
     <div style={styles.page}>
       <header style={styles.header}>
         <div>
           <h1 style={styles.title}>poly-migrate</h1>
           <div style={styles.subtitle}>
-            Visual NoSQL / File → PostgreSQL Migration Platform
+            Visual NoSQL / API / File → PostgreSQL Migration Platform
           </div>
         </div>
         <a
@@ -193,7 +234,10 @@ export function App() {
                   <button
                     key={job.id}
                     type="button"
-                    onClick={() => setActiveJob(job)}
+                    onClick={() => {
+                      setActiveJob(job);
+                      setTargetPreview(null);
+                    }}
                     style={{
                       ...styles.jobItem,
                       ...(activeJob?.id === job.id ? styles.jobItemActive : {}),
@@ -229,12 +273,12 @@ export function App() {
               <button
                 type="button"
                 disabled={previewLoading}
-                onClick={() => void handlePreview()}
+                onClick={() => void handlePreviewSource()}
                 style={styles.previewBtn}
               >
                 {previewLoading
                   ? "Loading Preview..."
-                  : "Preview Data (10 rows)"}
+                  : "Preview Source (10 rows)"}
               </button>
             </div>
           )}
@@ -243,7 +287,7 @@ export function App() {
             <div style={styles.reportPanel}>
               <div style={styles.reportHeader}>
                 <h3 style={{ margin: 0, fontSize: 14 }}>
-                  Data Preview: {preview.collection} ({preview.count} rows)
+                  Source Preview: {preview.collection} ({preview.count} rows)
                 </h3>
                 <button
                   type="button"
@@ -314,7 +358,6 @@ export function App() {
                 </span>
               </div>
 
-              {/* Live progress telemetry */}
               {activeJob.progress &&
                 Object.keys(activeJob.progress).length > 0 && (
                   <div style={styles.progressBox}>
@@ -424,6 +467,7 @@ export function App() {
                         <th style={styles.th}>Skipped</th>
                         <th style={styles.th}>Time (s)</th>
                         <th style={styles.th}>Rows/s</th>
+                        <th style={styles.th}>Inspect</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -443,11 +487,71 @@ export function App() {
                           <td style={styles.td}>
                             {t.rows_per_second.toLocaleString()}
                           </td>
+                          <td style={styles.td}>
+                            <button
+                              type="button"
+                              disabled={targetPreviewLoading}
+                              onClick={() => void handlePreviewTarget(t.table)}
+                              style={styles.previewBtn}
+                            >
+                              Preview Destination
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </>
+              )}
+            </div>
+          )}
+
+          {targetPreview && (
+            <div style={styles.reportPanel}>
+              <div style={styles.reportHeader}>
+                <h3 style={{ margin: 0, fontSize: 14 }}>
+                  Destination Preview: {targetPreview.table} (
+                  {targetPreview.count} rows)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setTargetPreview(null)}
+                  style={styles.refreshBtn}
+                >
+                  Close
+                </button>
+              </div>
+              {targetPreview.rows.length === 0 ? (
+                <div style={styles.muted}>
+                  No rows found in destination table.
+                </div>
+              ) : (
+                <div style={{ overflowX: "auto", maxHeight: 260 }}>
+                  <table style={styles.table}>
+                    <thead>
+                      <tr>
+                        {targetPreviewKeys.map((k) => (
+                          <th key={k} style={styles.th}>
+                            {k}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {targetPreview.rows.map((row, idx) => (
+                        <tr key={idx}>
+                          {targetPreviewKeys.map((k) => (
+                            <td key={k} style={styles.td}>
+                              {typeof row[k] === "object" && row[k] !== null
+                                ? JSON.stringify(row[k])
+                                : String(row[k] ?? "")}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}
@@ -503,13 +607,13 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   previewBtn: {
-    padding: "6px 12px",
+    padding: "5px 10px",
     borderRadius: 6,
     border: "1px solid #1f6feb",
     background: "#1f6feb22",
     color: "#58a6ff",
     fontWeight: 600,
-    fontSize: 12,
+    fontSize: 11,
     cursor: "pointer",
   },
   historyPanel: {

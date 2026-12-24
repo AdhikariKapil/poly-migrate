@@ -75,7 +75,11 @@ class TriggerMigrationSerializer(serializers.Serializer):
     )
     mongo_uri = serializers.CharField(required=False, allow_blank=True)
     mongo_db = serializers.CharField(required=False, allow_blank=True)
+    api_url = serializers.CharField(required=False, allow_blank=True)
+    json_path = serializers.CharField(required=False, allow_blank=True)
+    collection = serializers.CharField(required=False, allow_blank=True)
     file_path = serializers.CharField(required=False, allow_blank=True)
+    target_dsn = serializers.CharField(required=False, allow_blank=True)
     cleanup_file = serializers.BooleanField(required=False, default=True)
 
     def validate(self, attrs: dict) -> dict:
@@ -88,6 +92,10 @@ class TriggerMigrationSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {"file_path": "Required when source_mode is json_file or csv_file."}
                 )
+        if mode == MigrationJob.SourceMode.API_URL and not attrs.get("api_url"):
+            raise serializers.ValidationError(
+                {"api_url": "Required when source_mode is api_url."}
+            )
         return attrs
 
 
@@ -100,6 +108,8 @@ class SchemaInspectSerializer(serializers.Serializer):
     )
     mongo_uri = serializers.CharField(required=False, allow_blank=True)
     mongo_db = serializers.CharField(required=False, allow_blank=True)
+    api_url = serializers.CharField(required=False, allow_blank=True)
+    json_path = serializers.CharField(required=False, allow_blank=True)
     file_path = serializers.CharField(required=False, allow_blank=True)
     collection = serializers.CharField(required=False, allow_blank=True)
     sample_size = serializers.IntegerField(min_value=1, max_value=5000, default=500)
@@ -114,8 +124,18 @@ class PreviewSourceSerializer(serializers.Serializer):
     )
     mongo_uri = serializers.CharField(required=False, allow_blank=True)
     mongo_db = serializers.CharField(required=False, allow_blank=True)
+    api_url = serializers.CharField(required=False, allow_blank=True)
+    json_path = serializers.CharField(required=False, allow_blank=True)
     file_path = serializers.CharField(required=False, allow_blank=True)
     collection = serializers.CharField(required=False, allow_blank=True)
+    limit = serializers.IntegerField(min_value=1, max_value=50, default=10)
+
+
+class PreviewTargetSerializer(serializers.Serializer):
+    """Validates payload for previewing rows written to a destination PostgreSQL table."""
+
+    target_table = serializers.CharField(max_length=255)
+    target_dsn = serializers.CharField(required=False, allow_blank=True)
     limit = serializers.IntegerField(min_value=1, max_value=50, default=10)
 
 

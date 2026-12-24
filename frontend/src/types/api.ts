@@ -14,7 +14,7 @@ export type CanonicalType =
 export type TransformType =
   "none" | "trim" | "lowercase" | "uppercase" | "to_string";
 
-export type SourceMode = "mongodb_url" | "json_file" | "csv_file";
+export type SourceMode = "mongodb_url" | "api_url" | "json_file" | "csv_file";
 
 export type JobStatus = "pending" | "running" | "success" | "failed";
 
@@ -86,6 +86,12 @@ export interface InspectSchemaResponse {
 
 export interface PreviewSourceResponse {
   collection: string | null;
+  count: number;
+  rows: Record<string, unknown>[];
+}
+
+export interface PreviewTargetResponse {
+  table: string;
   count: number;
   rows: Record<string, unknown>[];
 }

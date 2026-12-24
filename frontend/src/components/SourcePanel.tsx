@@ -6,7 +6,10 @@ export interface ActiveSourceContext {
   sourceMode: SourceMode;
   mongoUri?: string;
   mongoDb?: string;
+  apiUrl?: string;
+  jsonPath?: string;
   filePath?: string;
+  targetDsn?: string;
   collection: string;
   response: InspectSchemaResponse;
 }
@@ -19,6 +22,9 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
   const [sourceMode, setSourceMode] = useState<SourceMode>("mongodb_url");
   const [mongoUri, setMongoUri] = useState("");
   const [mongoDb, setMongoDb] = useState("");
+  const [apiUrl, setApiUrl] = useState("");
+  const [jsonPath, setJsonPath] = useState("");
+  const [targetDsn, setTargetDsn] = useState("");
   const [filePath, setFilePath] = useState("");
   const [uploadedName, setUploadedName] = useState("");
   const [collections, setCollections] = useState<string[]>([]);
@@ -27,7 +33,6 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
   const [error, setError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
-  // Dynamic MongoDB seeder state
   const [seedUsers, setSeedUsers] = useState(10000);
   const [seedOrders, setSeedOrders] = useState(10000);
   const [seedBatch, setSeedBatch] = useState(5000);
@@ -49,7 +54,11 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
           mode === "mongodb_url" ? mongoUri.trim() || undefined : undefined,
         mongo_db:
           mode === "mongodb_url" ? mongoDb.trim() || undefined : undefined,
-        file_path: mode !== "mongodb_url" ? targetFile : undefined,
+        api_url: mode === "api_url" ? apiUrl.trim() || undefined : undefined,
+        json_path:
+          mode === "api_url" ? jsonPath.trim() || undefined : undefined,
+        file_path:
+          mode === "json_file" || mode === "csv_file" ? targetFile : undefined,
         collection: options?.collection || undefined,
       });
 
@@ -63,7 +72,11 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
           mode === "mongodb_url" ? mongoUri.trim() || undefined : undefined,
         mongoDb:
           mode === "mongodb_url" ? mongoDb.trim() || undefined : undefined,
-        filePath: mode !== "mongodb_url" ? targetFile : undefined,
+        apiUrl: mode === "api_url" ? apiUrl.trim() || undefined : undefined,
+        jsonPath: mode === "api_url" ? jsonPath.trim() || undefined : undefined,
+        filePath:
+          mode === "json_file" || mode === "csv_file" ? targetFile : undefined,
+        targetDsn: targetDsn.trim() || undefined,
         collection: activeCol,
         response: res,
       });
@@ -95,9 +108,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
     e.preventDefault();
     setDragActive(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) {
-      void handleFileSelected(file);
-    }
+    if (file) void handleFileSelected(file);
   };
 
   const handleSeed = async () => {
@@ -124,12 +135,12 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
     <div style={styles.panel}>
       <h2 style={styles.heading}>1. Source Data</h2>
 
-      {/* Mode Tabs */}
       <div style={styles.tabs}>
         {(
           [
-            ["mongodb_url", "MongoDB URL"],
-            ["json_file", "JSON / JSONL"],
+            ["mongodb_url", "MongoDB"],
+            ["api_url", "API URL"],
+            ["json_file", "JSON"],
             ["csv_file", "CSV"],
           ] as [SourceMode, string][]
         ).map(([mode, label]) => (
@@ -150,7 +161,6 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
         ))}
       </div>
 
-      {/* MongoDB URL Form */}
       {sourceMode === "mongodb_url" && (
         <div style={styles.section}>
           <label style={styles.label}>
@@ -167,7 +177,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
             Database Name (optional)
             <input
               type="text"
-              placeholder="poly_migrate"
+              placeholder="polymigrate_source"
               value={mongoDb}
               onChange={(e) => setMongoDb(e.target.value)}
               style={styles.input}
@@ -184,8 +194,40 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
         </div>
       )}
 
-      {/* Drag & Drop File Upload */}
-      {sourceMode !== "mongodb_url" && (
+      {sourceMode === "api_url" && (
+        <div style={styles.section}>
+          <label style={styles.label}>
+            REST API URL (returns JSON)
+            <input
+              type="text"
+              placeholder="https://jsonplaceholder.typicode.com/users"
+              value={apiUrl}
+              onChange={(e) => setApiUrl(e.target.value)}
+              style={styles.input}
+            />
+          </label>
+          <label style={styles.label}>
+            JSON Path (optional, e.g. data.items)
+            <input
+              type="text"
+              placeholder="auto-detects root array or data/results"
+              value={jsonPath}
+              onChange={(e) => setJsonPath(e.target.value)}
+              style={styles.input}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={loading || !apiUrl.trim()}
+            onClick={() => void runInspect("api_url")}
+            style={styles.primaryBtn}
+          >
+            {loading ? "Fetching..." : "Fetch & Inspect Schema"}
+          </button>
+        </div>
+      )}
+
+      {(sourceMode === "json_file" || sourceMode === "csv_file") && (
         <div style={styles.section}>
           <div
             onDragOver={(e) => {
@@ -225,7 +267,6 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
         </div>
       )}
 
-      {/* Collection Picker */}
       {collections.length > 0 && (
         <div style={styles.section}>
           <label style={styles.label}>
@@ -249,7 +290,27 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
         </div>
       )}
 
-      {/* Dynamic MongoDB Seeder */}
+      {/* Destination PostgreSQL URL */}
+      <div
+        style={{
+          ...styles.section,
+          borderTop: "1px solid #2e3440",
+          paddingTop: 12,
+        }}
+      >
+        <div style={styles.subHeading}>2. Destination Database (optional)</div>
+        <label style={styles.label}>
+          PostgreSQL DSN (leave blank for local Docker Postgres)
+          <input
+            type="text"
+            placeholder="postgresql://user:pass@host:5432/dbname"
+            value={targetDsn}
+            onChange={(e) => setTargetDsn(e.target.value)}
+            style={styles.input}
+          />
+        </label>
+      </div>
+
       {sourceMode === "mongodb_url" && (
         <div
           style={{
@@ -320,18 +381,18 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     fontWeight: 600,
     color: "#8b949e",
-    marginBottom: 6,
+    marginBottom: 4,
   },
-  tabs: { display: "flex", gap: 6 },
+  tabs: { display: "flex", gap: 4 },
   tab: {
     flex: 1,
-    padding: "6px 8px",
+    padding: "6px 6px",
     borderRadius: 6,
     border: "1px solid #30363d",
     background: "#0d1117",
     color: "#8b949e",
     cursor: "pointer",
-    fontSize: 12,
+    fontSize: 11,
   },
   tabActive: { background: "#1f6feb", color: "#fff", borderColor: "#1f6feb" },
   section: { display: "flex", flexDirection: "column", gap: 8 },
