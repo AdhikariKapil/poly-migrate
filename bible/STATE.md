@@ -12,21 +12,22 @@
 - Approved initial `uv` backend dependency batch + `packaging`.
 - Scoped commercialization to self-hosted Docker Compose first (no multi-tenant SaaS for now).
 - **Phase 1 Complete:** All 6 Docker services (`postgres`, `mongodb`, `redis`, `backend`, `celery-worker`, `frontend`) running and healthy; merged to `main`.
+- Merged `feat/mapping-spec` (`backend/mapping/schema.py` + `backend/mapping/planner.py` verified with topological order check).
 
 ## In Progress
-- Branch `feat/mapping-spec`: creating `backend/mapping/schema.py` (v1 Declarative Mapping Spec with Pydantic).
+- Branch `feat/connector-base`: creating `backend/connectors/base.py` (`BaseSourceConnector`, `BaseTargetConnector`, `SourceField`, `SourceSchema`).
 
 ## Next
-1. Add `backend/mapping/planner.py` (topological sorter for parent→child table load order with cycle detection).
-2. Define `BaseSourceConnector` and `BaseTargetConnector` ABCs in `backend/connectors/base.py`.
-3. Implement `MongoSourceConnector` and `PostgresTargetConnector`.
-4. Write a seed script to load dirty MongoDB test documents for development and benchmarking.
+1. Implement `MongoSourceConnector` in `backend/connectors/mongo/source.py`.
+2. Implement `PostgresTargetConnector` in `backend/connectors/postgres/target.py`.
+3. Write a seed script to load dirty MongoDB test documents for development and benchmarking.
+4. Build the batch migration engine (`backend/migrations_engine/`).
 
 ## Repo & Git/GitHub State
 - **Repo name:** `poly-migrate`
-- **Active branch:** `feat/mapping-spec`
-- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`
-- **PRs:** All Phase 1 PRs merged
+- **Active branch:** `feat/connector-base`
+- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`, `feat/mapping-spec`
+- **PRs:** All Phase 1 & Mapping Spec PRs merged
 - **CI:** Not configured yet
 
 ## Environment (No Secret Values)
