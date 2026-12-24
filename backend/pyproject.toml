@@ -15,6 +15,7 @@ dependencies = [
     "django-redis>=7.0.0",
     "djangorestframework>=3.18.3",
     "drf-spectacular>=0.30.0",
+    "packaging>=26.4",
     "psycopg[binary]>=3.3.11",
     "pydantic>=2.14.4",
     "pymongo>=4.20.3",
