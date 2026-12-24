@@ -1,7 +1,7 @@
 # poly-migrate — Project State
 
 ## Current Phase
-- **Phase 2: Core Data Contract & Connectors**
+- **Phase 2: Core Data Contract & Connectors (Closing out)**
 
 ## Done
 - Collected requirements for generic NoSQL → SQL migration platform with graphical column-mapping dashboard.
@@ -12,26 +12,21 @@
 - Approved initial `uv` backend dependency batch + `packaging`.
 - Scoped commercialization to self-hosted Docker Compose first (no multi-tenant SaaS for now).
 - **Phase 1 Complete:** All 6 Docker services running and healthy; merged to `main`.
-- Merged `feat/mapping-spec` (`backend/mapping/schema.py` + `backend/mapping/planner.py`).
-- Merged `feat/connector-base` (`backend/connectors/base.py`, `backend/connectors/mongo/source.py`, `backend/connectors/postgres/target.py`).
-- Merged `feat/seed-mongo` (verified 1.1M docs seeded in 52.08s at ~21.2k docs/s via `bulk_write`).
+- Merged `feat/mapping-spec`, `feat/connector-base`, `feat/seed-mongo` (verified 1.1M docs in 52.08s), and `feat/file-connectors` (`JsonSourceConnector`, `CsvSourceConnector`).
 
 ## In Progress
-- Branch `feat/file-connectors`: adding `backend/connectors/files/source.py` (`JsonSourceConnector` & `CsvSourceConnector`).
+- Branch `feat/migration-runner`: adding `backend/migrations_engine/runner.py` and verifying live MongoDB → PostgreSQL end-to-end migration.
 
 ## Next
-1. Build **`backend/migrations_engine/runner.py`** (consumes `MigrationSpec`, extracts nested objects/arrays, loads tables in topological order, idempotent upsert + timing metrics).
-2. Expose DRF Control Plane API (`backend/api/`) for:
-   - Source connection/upload (MongoDB URL, JSON/JSONL, CSV)
-   - Dynamic seeding trigger (via Celery)
-   - Schema inference & saving/validating specs
-   - Running migrations via Celery with timing/telemetry
-3. Build the **React Flow graphical column-mapping dashboard** (`frontend/`).
+1. Start **Phase 3: Django/DRF Control Plane API (`backend/api/`)**:
+   - Models (`MigrationJob`, `SavedMappingSpec`)
+   - Endpoints for MongoDB URL connect, JSON/CSV file upload, schema inference, dynamic seeding, and Celery migration triggers
+2. Start **Phase 4: React Flow Graphical Mapping Dashboard (`frontend/`)**.
 
 ## Repo & Git/GitHub State
 - **Repo name:** `poly-migrate`
-- **Active branch:** `feat/file-connectors`
-- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`, `feat/mapping-spec`, `feat/connector-base`, `feat/seed-mongo`
+- **Active branch:** `feat/migration-runner`
+- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`, `feat/backend-docker-config`, `feat/frontend-scaffold`, `feat/frontend-docker`, `feat/mapping-spec`, `feat/connector-base`, `feat/seed-mongo`, `feat/file-connectors`
 - **PRs:** All Phase 1 & Phase 2 connector/seed PRs merged
 - **CI:** Not configured yet
 
