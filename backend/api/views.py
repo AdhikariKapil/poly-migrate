@@ -5,7 +5,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from django.shortcuts import get_object_or_404
+from psycopg import sql
 from rest_framework import status, viewsets
 from rest_framework.parsers import MultiPartParser
 from rest_framework.request import Request
@@ -16,12 +18,18 @@ from api.models import MigrationJob, SavedMappingSpec
 from api.serializers import (
     MigrationJobSerializer,
     PreviewSourceSerializer,
+    PreviewTargetSerializer,
     SavedMappingSpecSerializer,
     SchemaInspectSerializer,
     SeedMongoSerializer,
     TriggerMigrationSerializer,
 )
-from api.tasks import _build_source_connector, execute_migration_job, seed_mongo_task
+from api.tasks import (
+    _build_source_connector,
+    _get_default_postgres_dsn,
+    execute_migration_job,
+    seed_mongo_task,
+)
 
 UPLOAD_DIR = Path("/tmp/poly_migrate_uploads")
 ALLOWED_EXTENSIONS = {
@@ -101,7 +109,7 @@ class UploadSourceFileView(APIView):
 
 
 class InspectSchemaView(APIView):
-    """List collections and infer canonical field schemas from MongoDB URL or uploaded file."""
+    """List collections and infer canonical field schemas from MongoDB, API URL, or uploaded file."""
 
     def post(self, request: Request) -> Response:
         serializer = SchemaInspectSerializer(data=request.data)
@@ -112,6 +120,9 @@ class InspectSchemaView(APIView):
         source_config: dict[str, Any] = {
             "mongo_uri": data.get("mongo_uri"),
             "mongo_db": data.get("mongo_db"),
+            "api_url": data.get("api_url"),
+            "json_path": data.get("json_path"),
+            "collection": data.get("collection"),
             "file_path": data.get("file_path"),
         }
 
@@ -146,7 +157,7 @@ class InspectSchemaView(APIView):
 
 
 class PreviewSourceView(APIView):
-    """Return a bounded sample of rows/documents from MongoDB URL, JSON/JSONL, or CSV."""
+    """Return a bounded sample of rows/documents from MongoDB URL, API URL, JSON/JSONL, or CSV."""
 
     def post(self, request: Request) -> Response:
         serializer = PreviewSourceSerializer(data=request.data)
@@ -157,6 +168,9 @@ class PreviewSourceView(APIView):
         source_config: dict[str, Any] = {
             "mongo_uri": data.get("mongo_uri"),
             "mongo_db": data.get("mongo_db"),
+            "api_url": data.get("api_url"),
+            "json_path": data.get("json_path"),
+            "collection": data.get("collection"),
             "file_path": data.get("file_path"),
         }
 
@@ -184,6 +198,49 @@ class PreviewSourceView(APIView):
                     "collection": target_collection,
                     "count": len(safe_rows),
                     "rows": safe_rows,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class PreviewTargetView(APIView):
+    """Return a bounded sample of rows written to a destination PostgreSQL table."""
+
+    def post(self, request: Request) -> Response:
+        serializer = PreviewTargetSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        dsn = data.get("target_dsn") or _get_default_postgres_dsn()
+        table_name = data["target_table"]
+        limit = data["limit"]
+
+        try:
+            with psycopg.connect(dsn) as conn:
+                with conn.cursor() as cur:
+                    query = sql.SQL("SELECT * FROM {} LIMIT %s").format(
+                        sql.Identifier(table_name)
+                    )
+                    cur.execute(query, (limit,))
+                    columns = (
+                        [desc[0] for desc in cur.description] if cur.description else []
+                    )
+                    raw_rows = cur.fetchall()
+                    rows = [
+                        {col: _to_json_safe(val) for col, val in zip(columns, row)}
+                        for row in raw_rows
+                    ]
+
+            return Response(
+                {
+                    "table": table_name,
+                    "count": len(rows),
+                    "rows": rows,
                 },
                 status=status.HTTP_200_OK,
             )
@@ -224,7 +281,11 @@ class TriggerMigrationView(APIView):
         source_config = {
             "mongo_uri": data.get("mongo_uri"),
             "mongo_db": data.get("mongo_db"),
+            "api_url": data.get("api_url"),
+            "json_path": data.get("json_path"),
+            "collection": data.get("collection"),
             "file_path": data.get("file_path"),
+            "target_dsn": data.get("target_dsn") or None,
             "cleanup_file": data.get("cleanup_file", True),
         }
 

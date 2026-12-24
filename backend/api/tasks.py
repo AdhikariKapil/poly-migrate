@@ -9,6 +9,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from api.models import MigrationJob
+from connectors.api.source import ApiJsonSourceConnector
 from connectors.base import BaseSourceConnector
 from connectors.files.source import CsvSourceConnector, JsonSourceConnector
 from connectors.mongo.source import MongoSourceConnector
@@ -20,6 +21,14 @@ from scripts.seed_mongo import seed_mongo
 logger = logging.getLogger(__name__)
 
 
+def _get_default_postgres_dsn() -> str:
+    target_dsn = settings.DATABASES["default"]
+    return (
+        f"postgresql://{target_dsn['USER']}:{target_dsn['PASSWORD']}"
+        f"@{target_dsn['HOST']}:{target_dsn['PORT']}/{target_dsn['NAME']}"
+    )
+
+
 def _build_source_connector(
     source_mode: str,
     source_config: dict[str, Any],
@@ -29,6 +38,16 @@ def _build_source_connector(
         uri = source_config.get("mongo_uri") or settings.MONGO_URI
         database = source_config.get("mongo_db") or settings.MONGO_DB_NAME
         return MongoSourceConnector(uri=uri, database=database)
+
+    if source_mode == MigrationJob.SourceMode.API_URL:
+        api_url = source_config.get("api_url")
+        if not api_url:
+            raise ValueError("Missing 'api_url' in source_config for mode 'api_url'.")
+        return ApiJsonSourceConnector(
+            url=api_url,
+            json_path=source_config.get("json_path") or None,
+            collection_name=source_config.get("collection") or "api_data",
+        )
 
     file_path = source_config.get("file_path")
     if not file_path:
@@ -95,11 +114,7 @@ def execute_migration_job(
 
     try:
         spec = MigrationSpec.model_validate(job.mapping_spec.spec)
-        target_dsn = settings.DATABASES["default"]
-        dsn = (
-            f"postgresql://{target_dsn['USER']}:{target_dsn['PASSWORD']}"
-            f"@{target_dsn['HOST']}:{target_dsn['PORT']}/{target_dsn['NAME']}"
-        )
+        dsn = config.get("target_dsn") or _get_default_postgres_dsn()
 
         source_connector = _build_source_connector(job.source_mode, config)
         with source_connector as src, PostgresTargetConnector(dsn) as tgt:
@@ -125,7 +140,6 @@ def execute_migration_job(
         raise
 
     finally:
-        # Always remove temporary uploaded files after the run finishes
         if (
             temp_file_path
             and temp_file_path.exists()

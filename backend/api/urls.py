@@ -7,6 +7,7 @@ from api.views import (
     InspectSchemaView,
     MigrationJobViewSet,
     PreviewSourceView,
+    PreviewTargetView,
     SavedMappingSpecViewSet,
     SeedMongoView,
     TriggerMigrationView,
@@ -22,6 +23,7 @@ urlpatterns = [
     path("upload/", UploadSourceFileView.as_view(), name="upload-source-file"),
     path("inspect-schema/", InspectSchemaView.as_view(), name="inspect-schema"),
     path("preview-source/", PreviewSourceView.as_view(), name="preview-source"),
+    path("preview-target/", PreviewTargetView.as_view(), name="preview-target"),
     path(
         "migrations/trigger/", TriggerMigrationView.as_view(), name="trigger-migration"
     ),

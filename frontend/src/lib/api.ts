@@ -3,6 +3,7 @@ import type {
   MigrationJob,
   MigrationSpec,
   PreviewSourceResponse,
+  PreviewTargetResponse,
   SavedMappingSpec,
   SeedMongoResponse,
   SourceMode,
@@ -47,6 +48,8 @@ export interface InspectSchemaPayload {
   source_mode: SourceMode;
   mongo_uri?: string;
   mongo_db?: string;
+  api_url?: string;
+  json_path?: string;
   file_path?: string;
   collection?: string;
   sample_size?: number;
@@ -66,6 +69,8 @@ export interface PreviewSourcePayload {
   source_mode: SourceMode;
   mongo_uri?: string;
   mongo_db?: string;
+  api_url?: string;
+  json_path?: string;
   file_path?: string;
   collection?: string;
   limit?: number;
@@ -75,6 +80,22 @@ export async function previewSource(
   payload: PreviewSourcePayload,
 ): Promise<PreviewSourceResponse> {
   return requestJson<PreviewSourceResponse>("/preview-source/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface PreviewTargetPayload {
+  target_table: string;
+  target_dsn?: string;
+  limit?: number;
+}
+
+export async function previewTarget(
+  payload: PreviewTargetPayload,
+): Promise<PreviewTargetResponse> {
+  return requestJson<PreviewTargetResponse>("/preview-target/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -106,7 +127,11 @@ export interface TriggerMigrationPayload {
   source_mode: SourceMode;
   mongo_uri?: string;
   mongo_db?: string;
+  api_url?: string;
+  json_path?: string;
+  collection?: string;
   file_path?: string;
+  target_dsn?: string;
   cleanup_file?: boolean;
 }
 

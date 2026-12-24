@@ -37,6 +37,7 @@ class MigrationJob(models.Model):
         MONGODB_URL = "mongodb_url", "Live MongoDB URL"
         JSON_FILE = "json_file", "JSON / JSONL Upload"
         CSV_FILE = "csv_file", "CSV Upload"
+        API_URL = "api_url", "REST API URL (JSON)"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     mapping_spec = models.ForeignKey(
