@@ -8,3 +8,8 @@ services:
     volumes:
       - ./backend:/app
       - /app/.venv
+
+  frontend:
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
