@@ -5,6 +5,7 @@ from rest_framework.routers import DefaultRouter
 
 from api.views import (
     InspectSchemaView,
+    JobFileDownloadView,
     MigrationJobViewSet,
     PreviewSourceView,
     PreviewTargetView,
@@ -24,6 +25,11 @@ urlpatterns = [
     path("inspect-schema/", InspectSchemaView.as_view(), name="inspect-schema"),
     path("preview-source/", PreviewSourceView.as_view(), name="preview-source"),
     path("preview-target/", PreviewTargetView.as_view(), name="preview-target"),
+    path(
+        "jobs/<uuid:job_id>/download/",
+        JobFileDownloadView.as_view(),
+        name="job-file-download",
+    ),
     path(
         "migrations/trigger/", TriggerMigrationView.as_view(), name="trigger-migration"
     ),

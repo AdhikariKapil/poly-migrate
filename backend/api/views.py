@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from psycopg import sql
 from rest_framework import status, viewsets
@@ -251,6 +252,41 @@ class PreviewTargetView(APIView):
             )
 
 
+class JobFileDownloadView(APIView):
+    """Download an exported CSV/JSONL file or the quarantine JSONL file for a completed job."""
+
+    def get(self, request: Request, job_id: str) -> Response | FileResponse:
+        job = get_object_or_404(MigrationJob, id=job_id)
+        report = job.result or {}
+        kind = request.query_params.get("kind", "export")
+
+        if kind == "quarantine":
+            raw_path = report.get("quarantine_file")
+        else:
+            table_name = request.query_params.get("table", "")
+            export_files = report.get("export_files") or {}
+            raw_path = export_files.get(table_name)
+
+        if not raw_path:
+            return Response(
+                {"detail": "Requested file is not available for this job."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        file_path = Path(raw_path)
+        if not file_path.exists():
+            return Response(
+                {"detail": f"File not found on disk: {file_path.name}"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return FileResponse(
+            file_path.open("rb"),
+            as_attachment=True,
+            filename=file_path.name,
+        )
+
+
 class TriggerMigrationView(APIView):
     """Create a MigrationJob and dispatch execute_migration_job to Celery."""
 
@@ -264,6 +300,7 @@ class TriggerMigrationView(APIView):
         job = MigrationJob.objects.create(
             mapping_spec=mapping_spec,
             source_mode=data["source_mode"],
+            target_mode=data["target_mode"],
             status=MigrationJob.Status.PENDING,
             progress={
                 "phase": "queued",
@@ -273,6 +310,7 @@ class TriggerMigrationView(APIView):
                 "docs_read": 0,
                 "rows_written": 0,
                 "rows_skipped": 0,
+                "quarantine_count": 0,
                 "elapsed_seconds": 0.0,
                 "rows_per_second": 0.0,
             },

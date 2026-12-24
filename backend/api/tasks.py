@@ -10,8 +10,9 @@ from django.utils import timezone
 
 from api.models import MigrationJob
 from connectors.api.source import ApiJsonSourceConnector
-from connectors.base import BaseSourceConnector
+from connectors.base import BaseSourceConnector, BaseTargetConnector
 from connectors.files.source import CsvSourceConnector, JsonSourceConnector
+from connectors.files.target import CsvTargetConnector, JsonlTargetConnector
 from connectors.mongo.source import MongoSourceConnector
 from connectors.postgres.target import PostgresTargetConnector
 from mapping.schema import MigrationSpec
@@ -19,6 +20,8 @@ from migrations_engine.runner import run_migration
 from scripts.seed_mongo import seed_mongo
 
 logger = logging.getLogger(__name__)
+
+EXPORT_BASE_DIR = Path("/tmp/poly_migrate_exports")
 
 
 def _get_default_postgres_dsn() -> str:
@@ -64,6 +67,24 @@ def _build_source_connector(
     raise ValueError(f"Unsupported source_mode: {source_mode}")
 
 
+def _build_target_connector(
+    job_id: str,
+    target_mode: str,
+    config: dict[str, Any],
+) -> BaseTargetConnector:
+    """Instantiate the matching TargetConnector for PostgreSQL, CSV export, or JSONL export."""
+    job_export_dir = EXPORT_BASE_DIR / job_id
+
+    if target_mode == MigrationJob.TargetMode.CSV_EXPORT:
+        return CsvTargetConnector(output_dir=job_export_dir)
+
+    if target_mode == MigrationJob.TargetMode.JSONL_EXPORT:
+        return JsonlTargetConnector(output_dir=job_export_dir)
+
+    dsn = config.get("target_dsn") or _get_default_postgres_dsn()
+    return PostgresTargetConnector(dsn)
+
+
 @shared_task(bind=True)
 def execute_migration_job(
     self,
@@ -80,12 +101,13 @@ def execute_migration_job(
     job.error_message = ""
     job.progress = {
         "phase": "starting",
-        "message": "Connecting to source and target databases...",
+        "message": "Connecting to source and target...",
         "current_table": None,
         "batches_processed": 0,
         "docs_read": 0,
         "rows_written": 0,
         "rows_skipped": 0,
+        "quarantine_count": 0,
         "elapsed_seconds": 0.0,
         "rows_per_second": 0.0,
     }
@@ -108,17 +130,30 @@ def execute_migration_job(
         if raw_path:
             temp_file_path = Path(raw_path)
 
+    quarantine_path = EXPORT_BASE_DIR / str(job.id) / "quarantine.jsonl"
+
     def _on_progress(payload: dict[str, Any]) -> None:
         job.progress = payload
         job.save(update_fields=["progress"])
 
     try:
         spec = MigrationSpec.model_validate(job.mapping_spec.spec)
-        dsn = config.get("target_dsn") or _get_default_postgres_dsn()
-
         source_connector = _build_source_connector(job.source_mode, config)
-        with source_connector as src, PostgresTargetConnector(dsn) as tgt:
-            report = run_migration(spec, src, tgt, on_progress=_on_progress)
+        target_connector = _build_target_connector(str(job.id), job.target_mode, config)
+
+        with source_connector as src, target_connector as tgt:
+            report = run_migration(
+                spec,
+                src,
+                tgt,
+                on_progress=_on_progress,
+                quarantine_path=quarantine_path,
+            )
+
+        if isinstance(target_connector, (CsvTargetConnector, JsonlTargetConnector)):
+            report["export_files"] = target_connector.output_files
+        else:
+            report["export_files"] = {}
 
         job.status = MigrationJob.Status.SUCCESS
         job.result = report
