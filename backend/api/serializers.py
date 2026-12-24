@@ -54,6 +54,7 @@ class MigrationJobSerializer(serializers.ModelSerializer):
             "mapping_spec_name",
             "status",
             "source_mode",
+            "target_mode",
             "celery_task_id",
             "error_message",
             "progress",
@@ -72,6 +73,10 @@ class TriggerMigrationSerializer(serializers.Serializer):
     source_mode = serializers.ChoiceField(
         choices=MigrationJob.SourceMode.choices,
         default=MigrationJob.SourceMode.MONGODB_URL,
+    )
+    target_mode = serializers.ChoiceField(
+        choices=MigrationJob.TargetMode.choices,
+        default=MigrationJob.TargetMode.POSTGRESQL,
     )
     mongo_uri = serializers.CharField(required=False, allow_blank=True)
     mongo_db = serializers.CharField(required=False, allow_blank=True)

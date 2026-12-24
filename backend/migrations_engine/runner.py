@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Callable
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from connectors.base import BaseSourceConnector, BaseTargetConnector
@@ -51,6 +53,19 @@ def _map_record(record: dict[str, Any], columns: list[ColumnMapping]) -> dict[st
     return row
 
 
+def _validate_mapped_row(
+    row: dict[str, Any], table_mapping: TableMapping
+) -> str | None:
+    """Return an error reason if the mapped row violates PK or NOT NULL rules, else None."""
+    for col in table_mapping.columns:
+        val = row.get(col.target_column)
+        if col.primary_key and (val is None or val == ""):
+            return f"Missing primary key column '{col.target_column}'"
+        if not col.nullable and val is None:
+            return f"Null value in non-nullable column '{col.target_column}'"
+    return None
+
+
 def _extract_rows_from_doc(
     doc: dict[str, Any],
     table_mapping: TableMapping,
@@ -90,18 +105,37 @@ def run_migration(
     source: BaseSourceConnector,
     target: BaseTargetConnector,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    quarantine_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """
     Execute a full MigrationSpec in topological order (parents before children).
-    Streams source batches, performs idempotent target upserts, logs progress,
-    emits live progress callbacks, and returns a detailed execution report.
+    Streams source batches, performs idempotent target upserts, quarantines invalid
+    or failed rows to a JSONL dead-letter file, emits live progress callbacks, and
+    returns a detailed execution report.
     """
     started_at = datetime.now(timezone.utc).isoformat()
     total_start = time.perf_counter()
+    q_path = Path(quarantine_path) if quarantine_path else None
+    quarantine_count = 0
 
     def _emit(payload: dict[str, Any]) -> None:
         if on_progress is not None:
             on_progress(payload)
+
+    def _quarantine(table_name: str, reason: str, row: dict[str, Any]) -> None:
+        nonlocal quarantine_count
+        quarantine_count += 1
+        if q_path is not None:
+            q_path.parent.mkdir(parents=True, exist_ok=True)
+            with q_path.open("a", encoding="utf-8") as qf:
+                qf.write(
+                    json.dumps(
+                        {"table": table_name, "reason": reason, "row": row},
+                        default=str,
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
 
     ordered_tables = get_load_order(spec)
     load_order_names = [t.target_table for t in ordered_tables]
@@ -125,13 +159,13 @@ def run_migration(
             "docs_read": 0,
             "rows_written": 0,
             "rows_skipped": 0,
+            "quarantine_count": 0,
             "elapsed_seconds": 0.0,
             "rows_per_second": 0.0,
         }
     )
 
     try:
-        # Ensure all target tables exist in parent -> child order first
         for table_mapping in ordered_tables:
             target.ensure_table(table_mapping)
             logger.info("Ensured target table '%s' exists", table_mapping.target_table)
@@ -172,6 +206,7 @@ def run_migration(
                     "docs_read": 0,
                     "rows_written": 0,
                     "rows_skipped": 0,
+                    "quarantine_count": quarantine_count,
                     "elapsed_seconds": 0.0,
                     "rows_per_second": 0.0,
                 }
@@ -183,20 +218,46 @@ def run_migration(
             ):
                 batches_processed += 1
                 docs_read += len(batch)
-                mapped_rows: list[dict[str, Any]] = []
+                valid_rows: list[dict[str, Any]] = []
 
                 for doc in batch:
                     extracted = _extract_rows_from_doc(
                         doc, table_mapping, parent_pk_field
                     )
-                    if extracted:
-                        mapped_rows.extend(extracted)
-                        rows_extracted += len(extracted)
-                    else:
+                    if not extracted:
                         rows_skipped += 1
+                        continue
+                    rows_extracted += len(extracted)
+                    for row in extracted:
+                        err = _validate_mapped_row(row, table_mapping)
+                        if err:
+                            rows_skipped += 1
+                            _quarantine(table_mapping.target_table, err, row)
+                        else:
+                            valid_rows.append(row)
 
-                if mapped_rows:
-                    rows_written += target.upsert_batch(table_mapping, mapped_rows)
+                if valid_rows:
+                    try:
+                        rows_written += target.upsert_batch(table_mapping, valid_rows)
+                    except Exception as batch_exc:
+                        logger.warning(
+                            "[%s] batch %d failed (%s); isolating row-by-row",
+                            table_mapping.target_table,
+                            batches_processed,
+                            batch_exc,
+                        )
+                        for row in valid_rows:
+                            try:
+                                rows_written += target.upsert_batch(
+                                    table_mapping, [row]
+                                )
+                            except Exception as row_exc:
+                                rows_skipped += 1
+                                _quarantine(
+                                    table_mapping.target_table,
+                                    str(row_exc),
+                                    row,
+                                )
 
                 elapsed_so_far = time.perf_counter() - t_start
                 rate = rows_written / elapsed_so_far if elapsed_so_far > 0 else 0
@@ -206,7 +267,7 @@ def run_migration(
                         "phase": "loading_table",
                         "message": (
                             f"[{table_mapping.target_table}] batch {batches_processed}: "
-                            f"{rows_written:,} rows written ({rate:,.0f} rows/s)"
+                            f"{rows_written:,} rows written, {rows_skipped:,} skipped ({rate:,.0f} rows/s)"
                         ),
                         "load_order": load_order_names,
                         "current_table": table_mapping.target_table,
@@ -214,6 +275,7 @@ def run_migration(
                         "docs_read": docs_read,
                         "rows_written": rows_written,
                         "rows_skipped": rows_skipped,
+                        "quarantine_count": quarantine_count,
                         "elapsed_seconds": round(elapsed_so_far, 2),
                         "rows_per_second": round(rate, 1),
                     }
@@ -277,17 +339,23 @@ def run_migration(
             "total_docs_read": total_docs_read,
             "total_rows_written": total_rows_written,
             "total_rows_skipped": total_rows_skipped,
+            "quarantine_count": quarantine_count,
+            "quarantine_file": str(q_path) if q_path and quarantine_count > 0 else None,
             "tables": table_stats,
         }
         _emit(
             {
                 "phase": "complete",
-                "message": f"Completed: {total_rows_written:,} rows written in {total_elapsed:.2f}s",
+                "message": (
+                    f"Completed: {total_rows_written:,} rows written, "
+                    f"{quarantine_count:,} quarantined in {total_elapsed:.2f}s"
+                ),
                 "load_order": load_order_names,
                 "current_table": None,
                 "docs_read": total_docs_read,
                 "rows_written": total_rows_written,
                 "rows_skipped": total_rows_skipped,
+                "quarantine_count": quarantine_count,
                 "elapsed_seconds": round(total_elapsed, 2),
                 "rows_per_second": round(
                     total_rows_written / total_elapsed if total_elapsed > 0 else 0, 1
@@ -295,9 +363,10 @@ def run_migration(
             }
         )
         logger.info(
-            "Migration '%s' completed successfully: total_rows_written=%d in %.2fs",
+            "Migration '%s' completed successfully: total_rows_written=%d quarantined=%d in %.2fs",
             spec.name,
             total_rows_written,
+            quarantine_count,
             total_elapsed,
         )
         return report

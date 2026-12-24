@@ -16,6 +16,8 @@ export type TransformType =
 
 export type SourceMode = "mongodb_url" | "api_url" | "json_file" | "csv_file";
 
+export type TargetMode = "postgresql" | "csv_export" | "jsonl_export";
+
 export type JobStatus = "pending" | "running" | "success" | "failed";
 
 export interface ColumnMapping {
@@ -105,6 +107,7 @@ export interface JobProgress {
   docs_read?: number;
   rows_written?: number;
   rows_skipped?: number;
+  quarantine_count?: number;
   elapsed_seconds?: number;
   rows_per_second?: number;
 }
@@ -134,6 +137,9 @@ export interface MigrationReport {
   total_docs_read: number;
   total_rows_written: number;
   total_rows_skipped: number;
+  quarantine_count?: number;
+  quarantine_file?: string | null;
+  export_files?: Record<string, string>;
   tables: TableMigrationReport[];
 }
 
@@ -143,6 +149,7 @@ export interface MigrationJob {
   mapping_spec_name: string;
   status: JobStatus;
   source_mode: SourceMode;
+  target_mode: TargetMode;
   celery_task_id: string;
   error_message: string;
   progress: JobProgress;

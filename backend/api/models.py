@@ -39,6 +39,11 @@ class MigrationJob(models.Model):
         CSV_FILE = "csv_file", "CSV Upload"
         API_URL = "api_url", "REST API URL (JSON)"
 
+    class TargetMode(models.TextChoices):
+        POSTGRESQL = "postgresql", "PostgreSQL"
+        CSV_EXPORT = "csv_export", "CSV Export"
+        JSONL_EXPORT = "jsonl_export", "JSONL Export"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     mapping_spec = models.ForeignKey(
         SavedMappingSpec,
@@ -55,6 +60,11 @@ class MigrationJob(models.Model):
         max_length=20,
         choices=SourceMode.choices,
         default=SourceMode.MONGODB_URL,
+    )
+    target_mode = models.CharField(
+        max_length=20,
+        choices=TargetMode.choices,
+        default=TargetMode.POSTGRESQL,
     )
     celery_task_id = models.CharField(
         max_length=255, blank=True, default="", db_index=True

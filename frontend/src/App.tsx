@@ -7,6 +7,7 @@ import {
 import {
   createSpec,
   getJob,
+  getJobDownloadUrl,
   listJobs,
   previewSource,
   previewTarget,
@@ -19,6 +20,8 @@ import type {
   PreviewTargetResponse,
 } from "./types/api";
 
+type PreviewViewMode = "table" | "json";
+
 export function App() {
   const [activeSource, setActiveSource] = useState<ActiveSourceContext | null>(
     null,
@@ -29,6 +32,9 @@ export function App() {
   const [targetPreview, setTargetPreview] =
     useState<PreviewTargetResponse | null>(null);
   const [targetPreviewLoading, setTargetPreviewLoading] = useState(false);
+
+  const [previewViewMode, setPreviewViewMode] =
+    useState<PreviewViewMode>("table");
 
   const [activeJob, setActiveJob] = useState<MigrationJob | null>(null);
   const [jobs, setJobs] = useState<MigrationJob[]>([]);
@@ -52,6 +58,18 @@ export function App() {
         window.clearInterval(pollRef.current);
       }
     };
+  }, []);
+
+  // Close fullscreen preview on Escape key
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPreview(null);
+        setTargetPreview(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   const stopPolling = () => {
@@ -95,8 +113,11 @@ export function App() {
         json_path: activeSource.jsonPath,
         file_path: activeSource.filePath,
         collection: activeSource.collection,
-        limit: 10,
+        limit: 25,
       });
+      setPreviewViewMode(
+        activeSource.sourceMode === "csv_file" ? "table" : "json",
+      );
       setPreview(res);
     } catch (err) {
       setError(
@@ -114,8 +135,9 @@ export function App() {
       const res = await previewTarget({
         target_table: tableName,
         target_dsn: activeSource?.targetDsn,
-        limit: 10,
+        limit: 25,
       });
+      setPreviewViewMode("table");
       setTargetPreview(res);
     } catch (err) {
       setError(
@@ -138,13 +160,18 @@ export function App() {
       const uniqueName = `${spec.name}_${Date.now().toString(36)}`;
       const savedSpec = await createSpec({
         name: uniqueName,
-        description: `Created from React Flow (${activeSource.sourceMode})`,
-        spec: { ...spec, name: uniqueName },
+        description: `Created from React Flow (${activeSource.sourceMode} -> ${activeSource.targetMode})`,
+        spec: {
+          ...spec,
+          name: uniqueName,
+          target_engine: activeSource.targetMode,
+        },
       });
 
       const job = await triggerMigration({
         mapping_spec_id: savedSpec.id,
         source_mode: activeSource.sourceMode,
+        target_mode: activeSource.targetMode,
         mongo_uri: activeSource.mongoUri,
         mongo_db: activeSource.mongoDb,
         api_url: activeSource.apiUrl,
@@ -165,6 +192,113 @@ export function App() {
     }
   };
 
+  const renderPreviewModal = (
+    title: string,
+    rows: Record<string, unknown>[],
+    emptyMessage: string,
+    onClose: () => void,
+  ) => {
+    const keys =
+      rows.length > 0
+        ? Array.from(new Set(rows.flatMap((row) => Object.keys(row))))
+        : [];
+
+    return (
+      <div style={styles.modalOverlay} onClick={onClose}>
+        <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+          <div style={styles.modalHeader}>
+            <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+              <h2 style={{ margin: 0, fontSize: 18 }}>
+                {title}{" "}
+                <span
+                  style={{ fontSize: 13, color: "#8b949e", fontWeight: 400 }}
+                >
+                  ({rows.length}{" "}
+                  {previewViewMode === "json" ? "documents" : "rows"})
+                </span>
+              </h2>
+              <div style={styles.viewToggle}>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewMode("json")}
+                  style={{
+                    ...styles.toggleBtn,
+                    ...(previewViewMode === "json"
+                      ? styles.toggleBtnActive
+                      : {}),
+                  }}
+                >
+                  JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewMode("table")}
+                  style={{
+                    ...styles.toggleBtn,
+                    ...(previewViewMode === "table"
+                      ? styles.toggleBtnActive
+                      : {}),
+                  }}
+                >
+                  Table
+                </button>
+              </div>
+            </div>
+            <button type="button" onClick={onClose} style={styles.closeBtn}>
+              Close (Esc)
+            </button>
+          </div>
+
+          <div style={styles.modalBody}>
+            {rows.length === 0 ? (
+              <div style={styles.muted}>{emptyMessage}</div>
+            ) : previewViewMode === "json" ? (
+              <div style={styles.jsonList}>
+                {rows.map((doc, idx) => (
+                  <div key={idx} style={styles.jsonCard}>
+                    <div style={styles.jsonCardHeader}>Document #{idx + 1}</div>
+                    <pre style={styles.jsonPre}>
+                      {JSON.stringify(doc, null, 2)}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <table style={styles.table}>
+                <thead>
+                  <tr>
+                    <th style={styles.stickyTh}>#</th>
+                    {keys.map((k) => (
+                      <th key={k} style={styles.stickyTh}>
+                        {k}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, idx) => (
+                    <tr key={idx}>
+                      <td style={{ ...styles.td, color: "#8b949e" }}>
+                        {idx + 1}
+                      </td>
+                      {keys.map((k) => (
+                        <td key={k} style={styles.td}>
+                          {typeof row[k] === "object" && row[k] !== null
+                            ? JSON.stringify(row[k])
+                            : String(row[k] ?? "")}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const sourceEngine =
     activeSource?.sourceMode === "mongodb_url"
       ? "mongodb"
@@ -172,25 +306,14 @@ export function App() {
         ? "csv"
         : "json";
 
-  const previewKeys =
-    preview && preview.rows.length > 0
-      ? Array.from(new Set(preview.rows.flatMap((row) => Object.keys(row))))
-      : [];
-
-  const targetPreviewKeys =
-    targetPreview && targetPreview.rows.length > 0
-      ? Array.from(
-          new Set(targetPreview.rows.flatMap((row) => Object.keys(row))),
-        )
-      : [];
-
   return (
     <div style={styles.page}>
       <header style={styles.header}>
         <div>
           <h1 style={styles.title}>poly-migrate</h1>
           <div style={styles.subtitle}>
-            Visual NoSQL / API / File → PostgreSQL Migration Platform
+            Visual NoSQL / API / File → PostgreSQL / CSV / JSONL Migration
+            Platform
           </div>
         </div>
         <a
@@ -212,6 +335,17 @@ export function App() {
               setActiveSource(ctx);
               setPreview(null);
               setError(null);
+            }}
+            onTargetChange={(targetMode, targetDsn) => {
+              setActiveSource((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      targetMode,
+                      targetDsn: targetDsn.trim() || undefined,
+                    }
+                  : prev,
+              );
             }}
           />
 
@@ -247,7 +381,8 @@ export function App() {
                       {job.mapping_spec_name}
                     </div>
                     <div style={styles.muted}>
-                      {job.status.toUpperCase()} • {job.source_mode}
+                      {job.status.toUpperCase()} • {job.source_mode} →{" "}
+                      {job.target_mode}
                     </div>
                     {job.progress?.message && (
                       <div
@@ -267,8 +402,9 @@ export function App() {
           {activeSource && (
             <div style={styles.previewBar}>
               <div>
-                <strong>Active Source:</strong> {activeSource.collection} (
-                {activeSource.sourceMode})
+                <strong>Active:</strong> {activeSource.collection} (
+                {activeSource.sourceMode}) →{" "}
+                <strong>{activeSource.targetMode}</strong>
               </div>
               <button
                 type="button"
@@ -278,55 +414,8 @@ export function App() {
               >
                 {previewLoading
                   ? "Loading Preview..."
-                  : "Preview Source (10 rows)"}
+                  : "Preview Source (Fullscreen)"}
               </button>
-            </div>
-          )}
-
-          {preview && (
-            <div style={styles.reportPanel}>
-              <div style={styles.reportHeader}>
-                <h3 style={{ margin: 0, fontSize: 14 }}>
-                  Source Preview: {preview.collection} ({preview.count} rows)
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setPreview(null)}
-                  style={styles.refreshBtn}
-                >
-                  Close
-                </button>
-              </div>
-              {preview.rows.length === 0 ? (
-                <div style={styles.muted}>No rows found in this source.</div>
-              ) : (
-                <div style={{ overflowX: "auto", maxHeight: 260 }}>
-                  <table style={styles.table}>
-                    <thead>
-                      <tr>
-                        {previewKeys.map((k) => (
-                          <th key={k} style={styles.th}>
-                            {k}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {preview.rows.map((row, idx) => (
-                        <tr key={idx}>
-                          {previewKeys.map((k) => (
-                            <td key={k} style={styles.td}>
-                              {typeof row[k] === "object" && row[k] !== null
-                                ? JSON.stringify(row[k])
-                                : String(row[k] ?? "")}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
             </div>
           )}
 
@@ -399,10 +488,10 @@ export function App() {
                         </strong>
                       </span>
                       <span>
-                        Skipped:{" "}
+                        Quarantined:{" "}
                         <strong>
                           {(
-                            activeJob.progress.rows_skipped ?? 0
+                            activeJob.progress.quarantine_count ?? 0
                           ).toLocaleString()}
                         </strong>
                       </span>
@@ -445,9 +534,11 @@ export function App() {
                       </div>
                     </div>
                     <div style={styles.statCard}>
-                      <div style={styles.statLabel}>Rows Skipped</div>
+                      <div style={styles.statLabel}>Quarantined</div>
                       <div style={styles.statValue}>
-                        {activeJob.result.total_rows_skipped.toLocaleString()}
+                        {(
+                          activeJob.result.quarantine_count ?? 0
+                        ).toLocaleString()}
                       </div>
                     </div>
                     <div style={styles.statCard}>
@@ -458,6 +549,21 @@ export function App() {
                     </div>
                   </div>
 
+                  {activeJob.result.quarantine_file && (
+                    <div style={styles.quarantineBanner}>
+                      <span>
+                        Some rows failed validation or insert and were
+                        quarantined.
+                      </span>
+                      <a
+                        href={getJobDownloadUrl(activeJob.id, "quarantine")}
+                        style={styles.downloadLink}
+                      >
+                        Download Quarantine JSONL
+                      </a>
+                    </div>
+                  )}
+
                   <table style={styles.table}>
                     <thead>
                       <tr>
@@ -467,96 +573,87 @@ export function App() {
                         <th style={styles.th}>Skipped</th>
                         <th style={styles.th}>Time (s)</th>
                         <th style={styles.th}>Rows/s</th>
-                        <th style={styles.th}>Inspect</th>
+                        <th style={styles.th}>Output</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {activeJob.result.tables.map((t) => (
-                        <tr key={t.table}>
-                          <td style={styles.td}>{t.table}</td>
-                          <td style={styles.td}>
-                            {t.docs_read.toLocaleString()}
-                          </td>
-                          <td style={styles.td}>
-                            {t.rows_written.toLocaleString()}
-                          </td>
-                          <td style={styles.td}>
-                            {t.rows_skipped.toLocaleString()}
-                          </td>
-                          <td style={styles.td}>{t.elapsed_seconds}</td>
-                          <td style={styles.td}>
-                            {t.rows_per_second.toLocaleString()}
-                          </td>
-                          <td style={styles.td}>
-                            <button
-                              type="button"
-                              disabled={targetPreviewLoading}
-                              onClick={() => void handlePreviewTarget(t.table)}
-                              style={styles.previewBtn}
-                            >
-                              Preview Destination
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {activeJob.result.tables.map((t) => {
+                        const hasExport = Boolean(
+                          activeJob.result?.export_files?.[t.table],
+                        );
+                        return (
+                          <tr key={t.table}>
+                            <td style={styles.td}>{t.table}</td>
+                            <td style={styles.td}>
+                              {t.docs_read.toLocaleString()}
+                            </td>
+                            <td style={styles.td}>
+                              {t.rows_written.toLocaleString()}
+                            </td>
+                            <td style={styles.td}>
+                              {t.rows_skipped.toLocaleString()}
+                            </td>
+                            <td style={styles.td}>{t.elapsed_seconds}</td>
+                            <td style={styles.td}>
+                              {t.rows_per_second.toLocaleString()}
+                            </td>
+                            <td style={styles.td}>
+                              {hasExport ? (
+                                <a
+                                  href={getJobDownloadUrl(
+                                    activeJob.id,
+                                    "export",
+                                    t.table,
+                                  )}
+                                  style={styles.downloadLink}
+                                >
+                                  Download{" "}
+                                  {activeJob.target_mode === "csv_export"
+                                    ? "CSV"
+                                    : "JSONL"}
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={targetPreviewLoading}
+                                  onClick={() =>
+                                    void handlePreviewTarget(t.table)
+                                  }
+                                  style={styles.previewBtn}
+                                >
+                                  Preview Destination
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </>
               )}
             </div>
           )}
-
-          {targetPreview && (
-            <div style={styles.reportPanel}>
-              <div style={styles.reportHeader}>
-                <h3 style={{ margin: 0, fontSize: 14 }}>
-                  Destination Preview: {targetPreview.table} (
-                  {targetPreview.count} rows)
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setTargetPreview(null)}
-                  style={styles.refreshBtn}
-                >
-                  Close
-                </button>
-              </div>
-              {targetPreview.rows.length === 0 ? (
-                <div style={styles.muted}>
-                  No rows found in destination table.
-                </div>
-              ) : (
-                <div style={{ overflowX: "auto", maxHeight: 260 }}>
-                  <table style={styles.table}>
-                    <thead>
-                      <tr>
-                        {targetPreviewKeys.map((k) => (
-                          <th key={k} style={styles.th}>
-                            {k}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {targetPreview.rows.map((row, idx) => (
-                        <tr key={idx}>
-                          {targetPreviewKeys.map((k) => (
-                            <td key={k} style={styles.td}>
-                              {typeof row[k] === "object" && row[k] !== null
-                                ? JSON.stringify(row[k])
-                                : String(row[k] ?? "")}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
         </section>
       </main>
+
+      {/* Fullscreen Source Preview Modal */}
+      {preview &&
+        renderPreviewModal(
+          `Source Preview: ${preview.collection ?? "unknown"}`,
+          preview.rows,
+          "No rows found in this source.",
+          () => setPreview(null),
+        )}
+
+      {/* Fullscreen Destination Preview Modal */}
+      {targetPreview &&
+        renderPreviewModal(
+          `Destination Preview: ${targetPreview.table}`,
+          targetPreview.rows,
+          "No rows found in destination table.",
+          () => setTargetPreview(null),
+        )}
     </div>
   );
 }
@@ -615,6 +712,28 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     fontSize: 11,
     cursor: "pointer",
+  },
+  downloadLink: {
+    display: "inline-block",
+    padding: "5px 10px",
+    borderRadius: 6,
+    border: "1px solid #238636",
+    background: "#23863622",
+    color: "#3fb950",
+    fontWeight: 600,
+    fontSize: 11,
+    textDecoration: "none",
+  },
+  quarantineBanner: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "8px 12px",
+    borderRadius: 6,
+    background: "#d2992222",
+    border: "1px solid #d29922",
+    color: "#e3b341",
+    fontSize: 12,
   },
   historyPanel: {
     background: "#161b22",
@@ -698,16 +817,118 @@ const styles: Record<string, React.CSSProperties> = {
   },
   statLabel: { fontSize: 11, color: "#8b949e" },
   statValue: { fontSize: 18, fontWeight: 700, marginTop: 4 },
+  modalOverlay: {
+    position: "fixed",
+    inset: 0,
+    background: "rgba(0, 0, 0, 0.85)",
+    zIndex: 1000,
+    display: "flex",
+    flexDirection: "column",
+    padding: 16,
+    boxSizing: "border-box",
+  },
+  modalContent: {
+    background: "#161b22",
+    border: "1px solid #30363d",
+    borderRadius: 8,
+    width: "100%",
+    height: "100%",
+    display: "flex",
+    flexDirection: "column",
+    overflow: "hidden",
+  },
+  modalHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "12px 16px",
+    borderBottom: "1px solid #30363d",
+    background: "#0d1117",
+  },
+  viewToggle: {
+    display: "flex",
+    border: "1px solid #30363d",
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  toggleBtn: {
+    padding: "4px 10px",
+    background: "#161b22",
+    color: "#8b949e",
+    border: "none",
+    cursor: "pointer",
+    fontSize: 12,
+    fontWeight: 600,
+  },
+  toggleBtnActive: {
+    background: "#1f6feb",
+    color: "#fff",
+  },
+  modalBody: {
+    flex: 1,
+    overflow: "auto",
+    padding: 16,
+  },
+  jsonList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 12,
+  },
+  jsonCard: {
+    background: "#0d1117",
+    border: "1px solid #30363d",
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  jsonCardHeader: {
+    padding: "6px 12px",
+    background: "#21262d",
+    color: "#8b949e",
+    fontSize: 11,
+    fontWeight: 600,
+    borderBottom: "1px solid #30363d",
+  },
+  jsonPre: {
+    margin: 0,
+    padding: 12,
+    fontSize: 12,
+    fontFamily:
+      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "#79c0ff",
+    overflowX: "auto",
+    lineHeight: 1.5,
+  },
+  closeBtn: {
+    padding: "6px 12px",
+    borderRadius: 6,
+    border: "1px solid #f85149",
+    background: "#f8514922",
+    color: "#ff7b72",
+    fontWeight: 600,
+    fontSize: 12,
+    cursor: "pointer",
+  },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 12 },
   th: {
     textAlign: "left",
-    padding: "6px 8px",
+    padding: "8px 10px",
+    borderBottom: "1px solid #30363d",
+    color: "#8b949e",
+    whiteSpace: "nowrap",
+  },
+  stickyTh: {
+    position: "sticky",
+    top: 0,
+    zIndex: 1,
+    background: "#161b22",
+    textAlign: "left",
+    padding: "8px 10px",
     borderBottom: "1px solid #30363d",
     color: "#8b949e",
     whiteSpace: "nowrap",
   },
   td: {
-    padding: "6px 8px",
+    padding: "8px 10px",
     borderBottom: "1px solid #21262d",
     whiteSpace: "nowrap",
   },

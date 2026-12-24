@@ -1,9 +1,14 @@
 import React, { useRef, useState } from "react";
 import { inspectSchema, seedMongo, uploadSourceFile } from "../lib/api";
-import type { InspectSchemaResponse, SourceMode } from "../types/api";
+import type {
+  InspectSchemaResponse,
+  SourceMode,
+  TargetMode,
+} from "../types/api";
 
 export interface ActiveSourceContext {
   sourceMode: SourceMode;
+  targetMode: TargetMode;
   mongoUri?: string;
   mongoDb?: string;
   apiUrl?: string;
@@ -16,10 +21,15 @@ export interface ActiveSourceContext {
 
 interface SourcePanelProps {
   onSchemaLoaded: (ctx: ActiveSourceContext) => void;
+  onTargetChange?: (targetMode: TargetMode, targetDsn: string) => void;
 }
 
-export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
+export const SourcePanel: React.FC<SourcePanelProps> = ({
+  onSchemaLoaded,
+  onTargetChange,
+}) => {
   const [sourceMode, setSourceMode] = useState<SourceMode>("mongodb_url");
+  const [targetMode, setTargetMode] = useState<TargetMode>("postgresql");
   const [mongoUri, setMongoUri] = useState("");
   const [mongoDb, setMongoDb] = useState("");
   const [apiUrl, setApiUrl] = useState("");
@@ -42,7 +52,11 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
 
   const runInspect = async (
     mode: SourceMode,
-    options?: { file?: string; collection?: string },
+    options?: {
+      file?: string;
+      collection?: string;
+      nextTargetMode?: TargetMode;
+    },
   ) => {
     setLoading(true);
     setError(null);
@@ -68,6 +82,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
 
       onSchemaLoaded({
         sourceMode: mode,
+        targetMode: options?.nextTargetMode ?? targetMode,
         mongoUri:
           mode === "mongodb_url" ? mongoUri.trim() || undefined : undefined,
         mongoDb:
@@ -290,7 +305,7 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
         </div>
       )}
 
-      {/* Destination PostgreSQL URL */}
+      {/* Destination Mode & DSN */}
       <div
         style={{
           ...styles.section,
@@ -298,17 +313,52 @@ export const SourcePanel: React.FC<SourcePanelProps> = ({ onSchemaLoaded }) => {
           paddingTop: 12,
         }}
       >
-        <div style={styles.subHeading}>2. Destination Database (optional)</div>
-        <label style={styles.label}>
-          PostgreSQL DSN (leave blank for local Docker Postgres)
-          <input
-            type="text"
-            placeholder="postgresql://user:pass@host:5432/dbname"
-            value={targetDsn}
-            onChange={(e) => setTargetDsn(e.target.value)}
-            style={styles.input}
-          />
-        </label>
+        <div style={styles.subHeading}>2. Destination</div>
+        <div style={styles.tabs}>
+          {(
+            [
+              ["postgresql", "PostgreSQL"],
+              ["csv_export", "CSV Export"],
+              ["jsonl_export", "JSONL Export"],
+            ] as [TargetMode, string][]
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => {
+                setTargetMode(mode);
+                onTargetChange?.(mode, targetDsn);
+              }}
+              style={{
+                ...styles.tab,
+                ...(targetMode === mode ? styles.tabActive : {}),
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {targetMode === "postgresql" ? (
+          <label style={styles.label}>
+            PostgreSQL DSN (blank = local Docker Postgres)
+            <input
+              type="text"
+              placeholder="postgresql://user:pass@host:5432/dbname"
+              value={targetDsn}
+              onChange={(e) => {
+                setTargetDsn(e.target.value);
+                onTargetChange?.(targetMode, e.target.value);
+              }}
+              style={styles.input}
+            />
+          </label>
+        ) : (
+          <div style={styles.muted}>
+            Rows will stream into a downloadable{" "}
+            <strong>{targetMode === "csv_export" ? ".csv" : ".jsonl"}</strong>{" "}
+            file.
+          </div>
+        )}
       </div>
 
       {sourceMode === "mongodb_url" && (

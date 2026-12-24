@@ -7,10 +7,11 @@ import type {
   SavedMappingSpec,
   SeedMongoResponse,
   SourceMode,
+  TargetMode,
   UploadResponse,
 } from "../types/api";
 
-const API_BASE_URL =
+export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api";
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -125,6 +126,7 @@ export async function createSpec(
 export interface TriggerMigrationPayload {
   mapping_spec_id: string;
   source_mode: SourceMode;
+  target_mode: TargetMode;
   mongo_uri?: string;
   mongo_db?: string;
   api_url?: string;
@@ -151,6 +153,16 @@ export async function listJobs(): Promise<MigrationJob[]> {
 
 export async function getJob(jobId: string): Promise<MigrationJob> {
   return requestJson<MigrationJob>(`/jobs/${jobId}/`);
+}
+
+export function getJobDownloadUrl(
+  jobId: string,
+  kind: "export" | "quarantine",
+  table?: string,
+): string {
+  const params = new URLSearchParams({ kind });
+  if (table) params.set("table", table);
+  return `${API_BASE_URL}/jobs/${jobId}/download/?${params.toString()}`;
 }
 
 export interface SeedMongoPayload {
