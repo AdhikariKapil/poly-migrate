@@ -11,22 +11,22 @@
 - Confirmed monorepo layout (`backend/`, `frontend/`, root `compose.yaml` + `compose.override.yaml`).
 - Approved initial `uv` backend dependency batch.
 - Scoped commercialization to self-hosted Docker Compose first (no multi-tenant SaaS for now).
-- Created root scaffold files: `.gitignore`, `.env.example`, `compose.yaml`, `compose.override.yaml`.
+- Merged `feat/scaffold-docker` (`.gitignore`, `.env.example`, `compose.yaml`, `compose.override.yaml`, `uv`, Django project) into `main`.
 
 ## In Progress
-- Running `uv init` / `uv add` in `backend/` and creating `backend/Dockerfile` + Django project skeleton.
+- Branch `feat/backend-docker-config`: adding `backend/Dockerfile` and environment-driven `backend/config/settings.py`.
 
 ## Next
-1. Add `backend/Dockerfile` (using official `uv` image) and Django `config/` skeleton (`settings.py`, `urls.py`, `celery.py`).
-2. Add `frontend/` React + TypeScript + React Flow (`@xyflow/react`) scaffold to `compose.yaml`.
-3. Define the v1 **Declarative Mapping Spec JSON schema** (Pydantic model + contract doc).
-4. Write a seed script to load dirty MongoDB test documents for development and benchmarking.
+1. Add `backend/config/celery.py` and `backend/config/__init__.py` so the Celery worker boots cleanly.
+2. Run `docker compose up --build` and verify `postgres`, `mongodb`, `redis`, `backend`, and `celery-worker` are all healthy.
+3. Add `frontend/` React + TypeScript + React Flow (`@xyflow/react`) scaffold via Vite.
+4. Define the v1 **Declarative Mapping Spec JSON schema** (Pydantic model + contract doc).
 
 ## Repo & Git/GitHub State
 - **Repo name:** `poly-migrate`
-- **Active branch:** `feat/scaffold-docker`
-- **Commits:** Initial bible commit on `chore/init-bible`
-- **PRs:** None yet
+- **Active branch:** `feat/backend-docker-config`
+- **Merged to `main`:** `chore/init-bible`, `feat/scaffold-docker`
+- **PRs:** Merged initial scaffold PRs
 - **CI:** Not configured yet
 
 ## Environment (No Secret Values)
